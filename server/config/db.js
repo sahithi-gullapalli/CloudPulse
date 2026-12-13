@@ -4,6 +4,8 @@ const User = require('../models/User');
 const Service = require('../models/Service');
 const Incident = require('../models/Incident');
 const Activity = require('../models/Activity');
+const MonitoringCheck = require('../models/MonitoringCheck');
+const Alert = require('../models/Alert');
 
 const { ROLES } = User;
 
@@ -148,6 +150,10 @@ async function migrateUserRoles() {
   );
 }
 
+async function ensureMonitoringIndexes() {
+  await Promise.all([MonitoringCheck, Alert].map((model) => model.createIndexes()));
+}
+
 async function validateTransactionSupport() {
   const hello = await mongoose.connection.db.admin().command({ hello: 1 });
   if (!hello.setName && hello.msg !== 'isdbgrid') {
@@ -219,10 +225,13 @@ async function connectDB() {
     await mongoose.connect(uri, {
       serverSelectionTimeoutMS: 10000,
     });
-    await Promise.all([User, Incident, Activity].map((m) => m.init()));
+    await Promise.all(
+      [User, Incident, Activity, MonitoringCheck, Alert].map((model) => model.init())
+    );
     await validateTransactionSupport();
     await migrateUserRoles();
     await migrateServices();
+    await ensureMonitoringIndexes();
     if (!production && (temporary || process.env.SEED_DEMO === 'true')) await seed();
   } catch (err) {
     try {
