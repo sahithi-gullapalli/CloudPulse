@@ -18,16 +18,97 @@ async function seed() {
   }
 }
 
-module.exports = async function connectDB() {
-  let uri = process.env.MONGO_URI;
-  const temporary = !uri;
-  if (temporary) {
-    const { MongoMemoryReplSet } = require('mongodb-memory-server');
-    console.log('Starting temporary database (first run downloads MongoDB)...');
-    const replSet = await MongoMemoryReplSet.create({ replSet: { count: 1 } });
-    uri = replSet.getUri('cloudpulse');
+async function validateTransactionSupport() {
+  const hello = await mongoose.connection.db.admin().command({ hello: 1 });
+  if (!hello.setName && hello.msg !== 'isdbgrid') {
+    throw new Error(
+      'MongoDB transactions require a replica set or sharded cluster; configure MONGO_URI accordingly'
+    );
   }
-  await mongoose.connect(uri);
-  await Promise.all([User, Service, Incident, Activity].map((m) => m.init()));
-  if (temporary || process.env.SEED_DEMO === 'true') await seed();
-};
+}
+
+function getTemporaryReplSetOptions(platform = process.platform) {
+  const replSet = { count: 1 };
+  if (platform === 'win32') {
+    replSet.spawn = { detached: true, windowsHide: true };
+  }
+  return { replSet };
+}
+
+async function connectDB() {
+  let uri = process.env.MONGO_URI;
+  const production = process.env.NODE_ENV === 'production';
+  if (production && (typeof uri !== 'string' || !uri.trim())) {
+    throw new Error('MONGO_URI is required in production; temporary MongoDB is disabled');
+  }
+
+  const temporary = !uri;
+  let temporaryReplSet;
+  let cleanupPromise;
+
+  const cleanup = () => {
+    if (!cleanupPromise) {
+      cleanupPromise = (async () => {
+        const errors = [];
+        try {
+          await mongoose.disconnect();
+        } catch (err) {
+          errors.push(err);
+        }
+
+        if (temporaryReplSet) {
+          try {
+            const replSet = temporaryReplSet;
+            const stopped = await replSet.stop();
+            if (stopped === false) {
+              throw new Error('Temporary MongoDB replica set did not stop cleanly');
+            }
+            temporaryReplSet = undefined;
+          } catch (err) {
+            errors.push(err);
+          }
+        }
+
+        if (errors.length === 1) throw errors[0];
+        if (errors.length > 1) {
+          throw new AggregateError(errors, 'Database cleanup failed');
+        }
+      })();
+    }
+    return cleanupPromise;
+  };
+
+  try {
+    if (temporary) {
+      const { MongoMemoryReplSet } = require('mongodb-memory-server');
+      console.log('Starting temporary database (first run downloads MongoDB)...');
+      temporaryReplSet = await MongoMemoryReplSet.create(getTemporaryReplSetOptions());
+      uri = temporaryReplSet.getUri('cloudpulse');
+    }
+
+    await mongoose.connect(uri, {
+      serverSelectionTimeoutMS: 10000,
+    });
+    await Promise.all([User, Service, Incident, Activity].map((m) => m.init()));
+    await validateTransactionSupport();
+    if (!production && (temporary || process.env.SEED_DEMO === 'true')) await seed();
+  } catch (err) {
+    try {
+      await cleanup();
+    } catch (cleanupError) {
+      throw new AggregateError(
+        [err, cleanupError],
+        'Database startup and cleanup failed'
+      );
+    }
+    throw err;
+  }
+
+  return {
+    temporary,
+    close: cleanup,
+  };
+}
+
+module.exports = connectDB;
+module.exports.getTemporaryReplSetOptions = getTemporaryReplSetOptions;

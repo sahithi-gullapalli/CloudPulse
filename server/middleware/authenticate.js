@@ -3,7 +3,7 @@ const User = require('../models/User');
 const { failure } = require('../utils/apiResponse');
 
 module.exports = async function authenticate(req, res, next) {
-  const [scheme, token] = (req.headers.authorization || '').split(' ');
+  const [scheme, token] = (req.headers.authorization || '').trim().split(/\s+/);
   if (scheme !== 'Bearer' || !token) {
     return failure(res, 401, 'Authentication required');
   }

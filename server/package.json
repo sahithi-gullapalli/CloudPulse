@@ -1,7 +1,11 @@
 {
   "name": "cloudpulse-server",
   "private": true,
-  "scripts": { "dev": "node --watch server.js", "start": "node server.js" },
+  "scripts": {
+    "dev": "node --watch server.js",
+    "start": "node server.js",
+    "test": "node --test test/*.test.js"
+  },
   "dependencies": {
     "bcryptjs": "^2.4.3",
     "dotenv": "^16.4.7",

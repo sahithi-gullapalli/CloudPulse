@@ -1,6 +1,13 @@
 const { failure } = require('../utils/apiResponse');
 
-const UNAVAILABLE = ['MongoNetworkError', 'MongoServerSelectionError', 'MongooseServerSelectionError'];
+const UNAVAILABLE = [
+  'MongoNetworkError',
+  'MongoServerSelectionError',
+  'MongoNotConnectedError',
+  'MongoTopologyClosedError',
+  'MongoServerClosedError',
+  'MongooseServerSelectionError',
+];
 
 module.exports = function errorHandler(err, req, res, next) {
   if (res.headersSent) return next(err);
@@ -19,10 +26,13 @@ module.exports = function errorHandler(err, req, res, next) {
     return failure(res, 409, 'Duplicate record');
   }
 
-  console.error(err);
-
-  if (UNAVAILABLE.includes(err.name) || /buffering timed out/.test(err.message)) {
+  if (
+    UNAVAILABLE.includes(err.name)
+    || /buffering timed out|topology is closed|client must be connected/i.test(err.message || '')
+  ) {
     return failure(res, 503, 'Database unavailable, please try again');
   }
+
+  console.error(err);
   return failure(res, 500, 'Internal server error');
 };
