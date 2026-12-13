@@ -1,13 +1,19 @@
-export async function api(path, { token, body } = {}) {
+export async function api(path, { token, body, method } = {}) {
+  const requestMethod = method || (body === undefined ? 'GET' : 'POST');
   const res = await fetch(`/api${path}`, {
-    method: body ? 'POST' : 'GET',
+    method: requestMethod,
     headers: {
-      'Content-Type': 'application/json',
+      ...(body !== undefined && { 'Content-Type': 'application/json' }),
       ...(token && { Authorization: `Bearer ${token}` }),
     },
-    body: body && JSON.stringify(body),
+    ...(body !== undefined && { body: JSON.stringify(body) }),
   });
-  const json = await res.json().catch(() => null);
+  let json;
+  try {
+    json = await res.json();
+  } catch {
+    json = null;
+  }
   if (!json?.success) {
     const details = json?.errors?.map((e) => `${e.field}: ${e.message}`).join('. ');
     throw new Error(details || json?.message || 'Cannot reach the server. Is it running?');
