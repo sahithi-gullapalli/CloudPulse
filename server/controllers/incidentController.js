@@ -5,6 +5,70 @@ const Service = require('../models/Service');
 const User = require('../models/User');
 const { success, failure } = require('../utils/apiResponse');
 
+class IncidentActionError extends Error {
+  constructor(status, message, errors = []) {
+    super(message);
+    this.status = status;
+    this.errors = errors;
+  }
+}
+
+function incidentVersionFilter(id, version) {
+  const filter = { _id: id };
+  if (version === undefined) {
+    filter.$or = [{ __v: { $exists: false } }, { __v: 0 }];
+  } else {
+    filter.__v = version;
+  }
+  return filter;
+}
+
+function activityValue(field, value) {
+  if (value === undefined || value === null || (field === 'rootCause' && value === '')) {
+    return null;
+  }
+  return field === 'service' ? String(value) : value;
+}
+
+function sameIncidentValue(field, current, next) {
+  if (field === 'service') return String(current) === String(next);
+  if (field === 'rootCause') return (current || '') === next;
+  return current === next;
+}
+
+async function mutateIncident(req, res, next, message, operation) {
+  let session;
+  try {
+    const snapshot = await Incident.findById(req.params.id).select('_id __v').lean();
+    if (!snapshot) throw new IncidentActionError(404, 'Incident not found');
+
+    session = await mongoose.startSession();
+    let updatedIncident;
+    await session.withTransaction(async () => {
+      const incident = await Incident.findOne(
+        incidentVersionFilter(req.params.id, snapshot.__v)
+      ).session(session);
+      if (!incident) {
+        throw new IncidentActionError(409, 'Incident was changed by another request');
+      }
+      if (incident.status === 'closed') {
+        throw new IncidentActionError(409, 'Legacy closed incidents cannot be changed');
+      }
+
+      updatedIncident = await operation(incident, session, snapshot.__v);
+    });
+
+    return success(res, 200, message, updatedIncident);
+  } catch (err) {
+    if (err instanceof IncidentActionError) {
+      return failure(res, err.status, err.message, err.errors);
+    }
+    return next(err);
+  } finally {
+    if (session) await session.endSession();
+  }
+}
+
 async function getIncident(req, res, next) {
   try {
     const incident = await Incident.findById(req.params.id)
@@ -35,6 +99,158 @@ async function getIncidentActivities(req, res, next) {
   } catch (err) {
     return next(err);
   }
+}
+
+async function updateIncident(req, res, next) {
+  return mutateIncident(
+    req,
+    res,
+    next,
+    'Incident updated successfully',
+    async (incident, session, expectedVersion) => {
+      if (
+        req.user.role === 'engineer' &&
+        String(incident.assignedTo) !== req.user.id
+      ) {
+        throw new IncidentActionError(403, 'Engineers can only edit incidents assigned to them');
+      }
+
+      const changes = [];
+      const set = {};
+      const unset = {};
+      for (const [field, nextValue] of Object.entries(req.body)) {
+        const currentValue = incident[field];
+        if (sameIncidentValue(field, currentValue, nextValue)) continue;
+
+        changes.push({
+          field,
+          before: activityValue(field, currentValue),
+          after: activityValue(field, nextValue),
+        });
+        if (field === 'rootCause' && nextValue === '') {
+          unset.rootCause = 1;
+        } else {
+          set[field] = nextValue;
+        }
+      }
+
+      let replacementService;
+      if (Object.prototype.hasOwnProperty.call(req.body, 'service')) {
+        replacementService = await Service.findById(req.body.service)
+          .select('isActive')
+          .session(session);
+        if (!replacementService) {
+          throw new IncidentActionError(404, 'Service not found', [
+            { field: 'service', message: 'No service exists with this ID' },
+          ]);
+        }
+        if (!replacementService.isActive) {
+          throw new IncidentActionError(409, 'Archived services cannot be assigned to incidents', [
+            { field: 'service', message: 'Choose an active service' },
+          ]);
+        }
+      }
+
+      if (changes.length === 0) return incident;
+
+      if (replacementService) {
+        const activeService = await Service.updateOne(
+          { _id: req.body.service, isActive: true },
+          { $inc: { incidentReferenceVersion: 1 } },
+          { session }
+        );
+        if (activeService.matchedCount !== 1) {
+          throw new IncidentActionError(409, 'Service was archived during the update');
+        }
+      }
+
+      const update = { $inc: { __v: 1 } };
+      if (Object.keys(set).length) update.$set = set;
+      if (Object.keys(unset).length) update.$unset = unset;
+      const updated = await Incident.findOneAndUpdate(
+        incidentVersionFilter(incident._id, expectedVersion),
+        update,
+        { new: true, runValidators: true, session }
+      );
+      if (!updated) {
+        throw new IncidentActionError(409, 'Incident was changed by another request');
+      }
+
+      await Activity.create(
+        [{
+          action: 'incident_updated',
+          incident: updated._id,
+          actor: req.user.id,
+          message: `Incident "${updated.title}" was updated`,
+          details: { changes },
+        }],
+        { session }
+      );
+      return updated;
+    }
+  );
+}
+
+async function assignIncident(req, res, next) {
+  return mutateIncident(
+    req,
+    res,
+    next,
+    'Incident assignment updated successfully',
+    async (incident, session, expectedVersion) => {
+      let assigneeId = null;
+      if (req.user.role === 'engineer') {
+        if (
+          req.body.unassign === true ||
+          String(req.body.assignedTo).toLowerCase() !== req.user.id.toLowerCase()
+        ) {
+          throw new IncidentActionError(403, 'Engineers can only claim incidents for themselves');
+        }
+        if (incident.assignedTo && String(incident.assignedTo) !== req.user.id) {
+          throw new IncidentActionError(403, 'Engineers cannot reassign incidents');
+        }
+        assigneeId = req.user.id;
+      } else if (req.body.unassign === true) {
+        assigneeId = null;
+      } else {
+        const assignee = await User.findById(req.body.assignedTo)
+          .select('role')
+          .session(session);
+        if (!assignee) throw new IncidentActionError(404, 'Assignee not found');
+        if (!['admin', 'engineer'].includes(assignee.role)) {
+          throw new IncidentActionError(403, 'Incidents can only be assigned to admins or engineers');
+        }
+        assigneeId = assignee._id;
+      }
+
+      const before = incident.assignedTo ? String(incident.assignedTo) : null;
+      const after = assigneeId ? String(assigneeId) : null;
+      if (before === after) return incident;
+
+      const updated = await Incident.findOneAndUpdate(
+        incidentVersionFilter(incident._id, expectedVersion),
+        { $set: { assignedTo: assigneeId }, $inc: { __v: 1 } },
+        { new: true, runValidators: true, session }
+      );
+      if (!updated) {
+        throw new IncidentActionError(409, 'Incident was changed by another request');
+      }
+
+      await Activity.create(
+        [{
+          action: 'incident_assigned',
+          incident: updated._id,
+          actor: req.user.id,
+          message: `Incident "${updated.title}" assignment was updated`,
+          details: {
+            changes: [{ field: 'assignedTo', before, after }],
+          },
+        }],
+        { session }
+      );
+      return updated;
+    }
+  );
 }
 
 async function createIncident(req, res, next) {
@@ -114,4 +330,10 @@ async function createIncident(req, res, next) {
   }
 }
 
-module.exports = { getIncident, getIncidentActivities, createIncident };
+module.exports = {
+  getIncident,
+  getIncidentActivities,
+  updateIncident,
+  assignIncident,
+  createIncident,
+};
