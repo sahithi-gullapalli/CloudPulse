@@ -5,6 +5,38 @@ const Service = require('../models/Service');
 const User = require('../models/User');
 const { success, failure } = require('../utils/apiResponse');
 
+async function getIncident(req, res, next) {
+  try {
+    const incident = await Incident.findById(req.params.id)
+      .populate('service', 'name description provider environment healthStatus isActive')
+      .populate('assignedTo', 'name role')
+      .populate('reportedBy', 'name role');
+
+    if (!incident) return failure(res, 404, 'Incident not found');
+    return success(res, 200, 'Incident', incident);
+  } catch (err) {
+    return next(err);
+  }
+}
+
+async function getIncidentActivities(req, res, next) {
+  try {
+    const incident = await Incident.exists({ _id: req.params.id });
+    if (!incident) return failure(res, 404, 'Incident not found');
+
+    const activities = await Activity.find({
+      incident: req.params.id,
+      action: { $in: Activity.INCIDENT_ACTIONS },
+    })
+      .populate('actor', 'name role')
+      .sort({ createdAt: 1, _id: 1 });
+
+    return success(res, 200, 'Incident activities', activities);
+  } catch (err) {
+    return next(err);
+  }
+}
+
 async function createIncident(req, res, next) {
   let session;
   try {
@@ -82,4 +114,4 @@ async function createIncident(req, res, next) {
   }
 }
 
-module.exports = { createIncident };
+module.exports = { getIncident, getIncidentActivities, createIncident };

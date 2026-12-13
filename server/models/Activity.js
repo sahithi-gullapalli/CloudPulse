@@ -106,3 +106,5 @@ const activitySchema = new mongoose.Schema(
 );
 
 module.exports = mongoose.models.Activity || mongoose.model('Activity', activitySchema);
+module.exports.INCIDENT_ACTIONS = INCIDENT_ACTIONS;
+module.exports.SERVICE_ACTIONS = SERVICE_ACTIONS;
