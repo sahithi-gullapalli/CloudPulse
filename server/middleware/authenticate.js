@@ -2,6 +2,8 @@ const jwt = require('jsonwebtoken');
 const User = require('../models/User');
 const { failure } = require('../utils/apiResponse');
 
+const { ROLES } = User;
+
 module.exports = async function authenticate(req, res, next) {
   const [scheme, token] = (req.headers.authorization || '').trim().split(/\s+/);
   if (scheme !== 'Bearer' || !token) {
@@ -20,10 +22,17 @@ module.exports = async function authenticate(req, res, next) {
 
   try {
     const id = payload.id || payload.sub;
-    if (!/^[a-f\d]{24}$/i.test(String(id)) || !(await User.exists({ _id: id }))) {
+    if (!/^[a-f\d]{24}$/i.test(String(id))) {
       return failure(res, 401, 'Invalid or expired token');
     }
-    req.user = { id: String(id) };
+    const user = await User.findById(id).select('role');
+    if (!user) {
+      return failure(res, 401, 'Invalid or expired token');
+    }
+    if (!ROLES.includes(user.role)) {
+      return failure(res, 403, 'User role is not configured');
+    }
+    req.user = { id: String(id), role: user.role };
     return next();
   } catch (err) {
     return next(err);

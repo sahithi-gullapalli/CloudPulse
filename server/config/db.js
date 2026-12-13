@@ -5,17 +5,30 @@ const Service = require('../models/Service');
 const Incident = require('../models/Incident');
 const Activity = require('../models/Activity');
 
+const { ROLES } = User;
+
 async function seed() {
-  if (!(await User.exists({ email: 'admin@cloudpulse.dev' }))) {
+  const demoAdmin = await User.findOne({ email: 'admin@cloudpulse.dev' });
+  if (!demoAdmin) {
     await User.create({
       name: 'Demo Admin',
       email: 'admin@cloudpulse.dev',
       passwordHash: await bcrypt.hash('password123', 10),
+      role: 'admin',
     });
+  } else if (demoAdmin.role !== 'admin') {
+    await User.updateOne({ _id: demoAdmin._id }, { $set: { role: 'admin' } });
   }
   for (const name of ['Checkout API', 'Auth Service', 'Primary Database']) {
     await Service.updateOne({ name }, { name }, { upsert: true });
   }
+}
+
+async function migrateUserRoles() {
+  await User.updateMany(
+    { role: { $nin: ROLES } },
+    { $set: { role: 'viewer' } }
+  );
 }
 
 async function validateTransactionSupport() {
@@ -91,6 +104,7 @@ async function connectDB() {
     });
     await Promise.all([User, Service, Incident, Activity].map((m) => m.init()));
     await validateTransactionSupport();
+    await migrateUserRoles();
     if (!production && (temporary || process.env.SEED_DEMO === 'true')) await seed();
   } catch (err) {
     try {

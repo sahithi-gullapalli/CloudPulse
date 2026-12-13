@@ -15,6 +15,13 @@ async function createIncident(req, res, next) {
         { field: 'service', message: 'No service exists with this ID' },
       ]);
     }
+    if (
+      assignedTo &&
+      req.user.role === 'engineer' &&
+      String(assignedTo).toLowerCase() !== req.user.id.toLowerCase()
+    ) {
+      return failure(res, 403, 'Engineers can only assign incidents to themselves');
+    }
     if (assignedTo && !(await User.exists({ _id: assignedTo }))) {
       return failure(res, 404, 'Assignee not found', [
         { field: 'assignedTo', message: 'No user exists with this ID' },
