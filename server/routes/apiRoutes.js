@@ -2,7 +2,6 @@ const express = require('express');
 const bcrypt = require('bcryptjs');
 const jwt = require('jsonwebtoken');
 const User = require('../models/User');
-const Service = require('../models/Service');
 const Incident = require('../models/Incident');
 const authenticate = require('../middleware/authenticate');
 const authorize = require('../middleware/authorize');
@@ -29,14 +28,6 @@ router.post('/auth/login', async (req, res, next) => {
       token,
       user: { id: user.id, name: user.name, role: user.role },
     });
-  } catch (err) {
-    return next(err);
-  }
-});
-
-router.get('/services', authenticate, allowRead, async (req, res, next) => {
-  try {
-    return success(res, 200, 'Services', await Service.find().sort('name'));
   } catch (err) {
     return next(err);
   }

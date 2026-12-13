@@ -37,6 +37,7 @@ function createApp() {
   app.disable('x-powered-by');
   app.use(express.json({ limit: '100kb' }));
   app.use('/api', require('./routes/apiRoutes'));
+  app.use('/api/services', require('./routes/serviceRoutes'));
   app.use('/api/incidents', require('./routes/incidentRoutes'));
   app.use((req, res) => failure(res, 404, 'Not found'));
   app.use(errorHandler);

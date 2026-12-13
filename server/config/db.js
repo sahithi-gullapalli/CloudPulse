@@ -20,8 +20,125 @@ async function seed() {
     await User.updateOne({ _id: demoAdmin._id }, { $set: { role: 'admin' } });
   }
   for (const name of ['Checkout API', 'Auth Service', 'Primary Database']) {
-    await Service.updateOne({ name }, { name }, { upsert: true });
+    await Service.updateOne(
+      { name, isActive: true },
+      {
+        $setOnInsert: {
+          name,
+          description: '',
+          provider: 'other',
+          environment: 'development',
+          healthStatus: 'operational',
+          isActive: true,
+        },
+      },
+      { upsert: true, collation: Service.NAME_COLLATION }
+    );
   }
+}
+
+async function migrateServices() {
+  const db = mongoose.connection.db;
+  const collectionName = Service.collection.collectionName;
+  const collectionExists = await db
+    .listCollections({ name: collectionName }, { nameOnly: true })
+    .hasNext();
+
+  if (!collectionExists) await db.createCollection(collectionName);
+
+  const invalidEnvironments = await Service.aggregate([
+    {
+      $match: {
+        $expr: {
+          $not: [
+            {
+              $in: [
+                { $ifNull: ['$environment', null] },
+                Service.ENVIRONMENTS,
+              ],
+            },
+          ],
+        },
+      },
+    },
+    { $project: { _id: 1, environment: 1 } },
+  ]).exec();
+
+  if (invalidEnvironments.length) {
+    const affectedServices = invalidEnvironments
+      .map((service) => {
+        const environment = Object.prototype.hasOwnProperty.call(service, 'environment')
+          ? JSON.stringify(service.environment)
+          : '<missing>';
+        return `${service._id} (environment: ${environment})`;
+      })
+      .join(', ');
+    throw new Error(
+      `Cannot migrate services: explicitly assign environment (${Service.ENVIRONMENTS.join(', ')}) for service IDs: ${affectedServices}`
+    );
+  }
+
+  const collisions = await Service.aggregate([
+    { $match: { isActive: { $ne: false } } },
+    { $set: { normalizedName: { $trim: { input: '$name' } } } },
+    {
+      $group: {
+        _id: '$normalizedName',
+        names: { $addToSet: '$name' },
+        serviceIds: { $push: '$_id' },
+        count: { $sum: 1 },
+      },
+    },
+    { $match: { count: { $gt: 1 } } },
+  ]).collation(Service.NAME_COLLATION).exec();
+
+  if (collisions.length) {
+    const details = collisions
+      .map((collision) => `${collision.names.join(', ')} (${collision.serviceIds.join(', ')})`)
+      .join('; ');
+    throw new Error(
+      `Cannot migrate services: active service names collide case-insensitively: ${details}`
+    );
+  }
+
+  const collection = Service.collection;
+  const indexes = await collection.listIndexes().toArray();
+  for (const index of indexes) {
+    const keys = Object.keys(index.key || {});
+    const isSingleNameUniqueIndex =
+      keys.length === 1 && index.key.name === 1 && index.unique === true;
+    const isCurrentIndex =
+      index.name === Service.ACTIVE_NAME_INDEX &&
+      keys.length === 1 &&
+      index.key.name === 1 &&
+      index.unique === true &&
+      index.partialFilterExpression &&
+      index.partialFilterExpression.isActive === true &&
+      index.collation &&
+      index.collation.locale === Service.NAME_COLLATION.locale &&
+      index.collation.strength === Service.NAME_COLLATION.strength;
+
+    if (
+      (isSingleNameUniqueIndex || index.name === Service.ACTIVE_NAME_INDEX) &&
+      !isCurrentIndex
+    ) {
+      await collection.dropIndex(index.name);
+    }
+  }
+
+  await collection.updateMany({}, [
+    {
+      $set: {
+        name: { $trim: { input: '$name' } },
+        description: { $ifNull: ['$description', ''] },
+        provider: { $ifNull: ['$provider', 'other'] },
+        healthStatus: { $ifNull: ['$healthStatus', 'operational'] },
+        isActive: { $ifNull: ['$isActive', true] },
+        incidentReferenceVersion: { $ifNull: ['$incidentReferenceVersion', 0] },
+      },
+    },
+  ]);
+  await Service.createIndexes();
 }
 
 async function migrateUserRoles() {
@@ -102,9 +219,10 @@ async function connectDB() {
     await mongoose.connect(uri, {
       serverSelectionTimeoutMS: 10000,
     });
-    await Promise.all([User, Service, Incident, Activity].map((m) => m.init()));
+    await Promise.all([User, Incident, Activity].map((m) => m.init()));
     await validateTransactionSupport();
     await migrateUserRoles();
+    await migrateServices();
     if (!production && (temporary || process.env.SEED_DEMO === 'true')) await seed();
   } catch (err) {
     try {

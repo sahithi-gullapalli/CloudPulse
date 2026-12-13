@@ -10,9 +10,15 @@ async function createIncident(req, res, next) {
   try {
     const { service, assignedTo } = req.body;
 
-    if (!(await Service.exists({ _id: service }))) {
+    const serviceRecord = await Service.findById(service).select('isActive');
+    if (!serviceRecord) {
       return failure(res, 404, 'Service not found', [
         { field: 'service', message: 'No service exists with this ID' },
+      ]);
+    }
+    if (!serviceRecord.isActive) {
+      return failure(res, 409, 'Archived services cannot receive new incidents', [
+        { field: 'service', message: 'Choose an active service' },
       ]);
     }
     if (
@@ -32,6 +38,22 @@ async function createIncident(req, res, next) {
     session = await mongoose.startSession();
     // Both documents are saved, or neither is
     await session.withTransaction(async () => {
+      const activeService = await Service.updateOne(
+        { _id: service, isActive: true },
+        { $inc: { incidentReferenceVersion: 1 } },
+        { session }
+      );
+      if (activeService.matchedCount !== 1) {
+        const existing = await Service.exists({ _id: service }).session(session);
+        const err = new Error(
+          existing
+            ? 'Archived services cannot receive new incidents'
+            : 'Service not found'
+        );
+        err.serviceStatus = existing ? 409 : 404;
+        throw err;
+      }
+
       [incident] = await Incident.create(
         [{ ...req.body, reportedBy: req.user.id, status: 'open' }],
         { session }
@@ -49,6 +71,11 @@ async function createIncident(req, res, next) {
 
     return success(res, 201, 'Incident created successfully', incident);
   } catch (err) {
+    if (err.serviceStatus) {
+      return failure(res, err.serviceStatus, err.message, [
+        { field: 'service', message: err.message },
+      ]);
+    }
     return next(err);
   } finally {
     if (session) await session.endSession();
