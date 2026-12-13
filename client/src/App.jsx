@@ -1,5 +1,11 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useReducer, useState } from 'react';
 import { api } from './api.js';
+import {
+  getAssigneeId,
+  getAssigneeLabel,
+  incidentFeedbackReducer,
+  initialIncidentFeedback,
+} from './incidentDetailState.js';
 
 const EMPTY_INCIDENT = {
   title: '',
@@ -18,6 +24,11 @@ const NAV_ITEMS = [
   { id: 'analytics', label: 'Analytics', icon: 'chart' },
 ];
 const STATUS_ORDER = ['open', 'investigating', 'monitoring', 'resolved', 'closed'];
+const INCIDENT_TRANSITIONS = {
+  open: ['investigating'],
+  investigating: ['monitoring'],
+  monitoring: ['investigating', 'resolved'],
+};
 const STATUS_LABELS = {
   open: 'Open',
   investigating: 'Investigating',
@@ -258,6 +269,11 @@ function IncidentRows({ incidents, onSelect, compact = false }) {
           <span className="incident-row-main">
             <strong>{incident.title}</strong>
             <small>{incident.service?.name || 'Unknown service'} <span className="dot-separator">·</span> {formatDate(incident.createdAt)}</small>
+            <span className="incident-row-assignee">
+              {incident.assignedTo == null || incident.assignedTo === ''
+                ? 'Unassigned'
+                : `Assigned · ${getAssigneeLabel(incident.assignedTo)}`}
+            </span>
           </span>
           <SeverityBadge severity={incident.severity} />
           <StatusBadge status={incident.status} />
@@ -276,7 +292,7 @@ function ActivityTimeline({ activities, loading, error }) {
   }
   return (
     <ol className="timeline">
-      {[...activities].reverse().map((activity) => (
+      {activities.map((activity) => (
         <li key={activity._id} className="timeline-item">
           <span className={`timeline-marker marker-${activity.action?.replace('incident_', '')}`} />
           <div className="timeline-content">
@@ -296,6 +312,14 @@ function ActivityTimeline({ activities, loading, error }) {
             )}
             {activity.details?.reason && <p className="timeline-note">Reason: {activity.details.reason}</p>}
             {activity.details?.resolutionNotes && <p className="timeline-note">Resolution: {activity.details.resolutionNotes}</p>}
+            {activity.details?.rootCause && <p className="timeline-note">Root cause: {activity.details.rootCause}</p>}
+            {activity.details?.previousResolution && (
+              <div className="timeline-note">
+                <strong>Previous resolution:</strong> {activity.details.previousResolution.resolutionNotes || 'No resolution notes'}
+                {activity.details.previousResolution.rootCause && <p>Root cause: {activity.details.previousResolution.rootCause}</p>}
+                {activity.details.previousResolution.resolvedAt && <p>Resolved {formatDate(activity.details.previousResolution.resolvedAt)}</p>}
+              </div>
+            )}
           </div>
         </li>
       ))}
@@ -464,30 +488,194 @@ function CreateIncidentForm({ services, token, onCreated }) {
   );
 }
 
-function IncidentDetail({ incidentId, token, onClose }) {
+function IncidentDetail({ incidentId, token, user, services, onRefresh, onClose }) {
   const [incident, setIncident] = useState(null);
   const [activities, setActivities] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
-
-  useEffect(() => {
-    let active = true;
+  const [{ actionError, actionMessage }, dispatchFeedback] = useReducer(
+    incidentFeedbackReducer,
+    initialIncidentFeedback
+  );
+  const [saving, setSaving] = useState(false);
+  const [editing, setEditing] = useState(false);
+  const [editForm, setEditForm] = useState(null);
+  const [assigneeId, setAssigneeId] = useState('');
+  const [targetStatus, setTargetStatus] = useState('');
+  const [resolutionNotes, setResolutionNotes] = useState('');
+  const [resolutionRootCause, setResolutionRootCause] = useState('');
+  const [reopenReason, setReopenReason] = useState('');
+  const loadDetails = useCallback(async () => {
     setLoading(true);
     setError('');
-    Promise.all([
-      api(`/incidents/${incidentId}`, { token }),
-      api(`/incidents/${incidentId}/activities`, { token }),
-    ]).then(([detail, history]) => {
-      if (!active) return;
+    try {
+      const [detail, history] = await Promise.all([
+        api(`/incidents/${incidentId}`, { token }),
+        api(`/incidents/${incidentId}/activities`, { token }),
+      ]);
       setIncident(detail);
       setActivities(history);
-    }).catch((requestError) => {
-      if (active) setError(requestError.message);
-    }).finally(() => {
-      if (active) setLoading(false);
-    });
-    return () => { active = false; };
+      dispatchFeedback({ type: 'details-refreshed' });
+    } catch (requestError) {
+      setError(requestError.message);
+    } finally {
+      setLoading(false);
+    }
   }, [incidentId, token]);
+
+  useEffect(() => {
+    loadDetails();
+  }, [loadDetails]);
+
+  function beginEdit() {
+    setEditForm({
+      title: incident.title,
+      description: incident.description,
+      severity: incident.severity,
+      category: incident.category,
+      service: String(incident.service?._id || incident.service || ''),
+      rootCause: incident.rootCause || '',
+    });
+    dispatchFeedback({ type: 'mutation-started' });
+    setEditing(true);
+  }
+
+  async function submitMutation(path, method, body, successMessage, confirmMessage) {
+    if (saving || (confirmMessage && !window.confirm(confirmMessage))) return;
+    setSaving(true);
+    dispatchFeedback({ type: 'mutation-started' });
+    try {
+      await api(path, { token, method, body });
+      dispatchFeedback({ type: 'mutation-succeeded', message: successMessage });
+      setEditing(false);
+      setAssigneeId('');
+      setTargetStatus('');
+      setResolutionNotes('');
+      setResolutionRootCause('');
+      setReopenReason('');
+      await Promise.all([loadDetails(), onRefresh()]);
+    } catch (requestError) {
+      if (requestError.status === 409) {
+        await Promise.all([loadDetails(), onRefresh()]);
+        dispatchFeedback({
+          type: 'mutation-failed',
+          message: `${requestError.message} The latest incident state has been reloaded.`,
+        });
+      } else {
+        dispatchFeedback({ type: 'mutation-failed', message: requestError.message });
+      }
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  function submitEdit(event) {
+    event.preventDefault();
+    const original = {
+      title: incident.title,
+      description: incident.description,
+      severity: incident.severity,
+      category: incident.category,
+      service: String(incident.service?._id || incident.service || ''),
+      rootCause: incident.rootCause || '',
+    };
+    const changes = Object.fromEntries(
+      Object.entries(editForm).filter(([field, value]) => value !== original[field])
+    );
+    if (!Object.keys(changes).length) {
+      setEditing(false);
+      dispatchFeedback({ type: 'no-changes' });
+      return;
+    }
+    return submitMutation(
+      `/incidents/${incidentId}`,
+      'PATCH',
+      changes,
+      'Incident details updated.',
+    );
+  }
+
+  function submitAssignment(event) {
+    event.preventDefault();
+    if (!assigneeId.trim()) {
+      dispatchFeedback({
+        type: 'mutation-failed',
+        message: 'Enter an existing Admin or Engineer user ID.',
+      });
+      return;
+    }
+    return submitMutation(
+      `/incidents/${incidentId}/assignment`,
+      'PATCH',
+      { assignedTo: assigneeId.trim() },
+      'Incident assignment updated.',
+      'Confirm assigning this incident to the selected user?',
+    );
+  }
+
+  function assignToSelf() {
+    return submitMutation(
+      `/incidents/${incidentId}/assignment`,
+      'PATCH',
+      { assignedTo: user.id },
+      'Incident assigned to you.',
+      user.role === 'engineer'
+        ? 'Claim this unassigned incident for yourself?'
+        : 'Assign this incident to your Admin account?',
+    );
+  }
+
+  function unassignIncident() {
+    return submitMutation(
+      `/incidents/${incidentId}/assignment`,
+      'PATCH',
+      { unassign: true },
+      'Incident unassigned.',
+      'Remove the current assignee from this incident?',
+    );
+  }
+
+  function changeStatus(event) {
+    event.preventDefault();
+    if (!targetStatus) {
+      dispatchFeedback({ type: 'mutation-failed', message: 'Choose a next status.' });
+      return;
+    }
+    const body = { status: targetStatus };
+    if (targetStatus === 'resolved') {
+      body.resolutionNotes = resolutionNotes;
+      if (resolutionRootCause.trim()) body.rootCause = resolutionRootCause.trim();
+    }
+    return submitMutation(
+      `/incidents/${incidentId}/status`,
+      'PATCH',
+      body,
+      targetStatus === 'resolved' ? 'Incident resolved.' : 'Incident status updated.',
+      targetStatus === 'resolved' ? 'Resolve this incident with the entered resolution notes?' : '',
+    );
+  }
+
+  function reopenIncident(event) {
+    event.preventDefault();
+    return submitMutation(
+      `/incidents/${incidentId}/reopen`,
+      'POST',
+      { reason: reopenReason },
+      'Incident reopened for investigation.',
+      'Reopen this incident and clear its current resolution fields?',
+    );
+  }
+
+  if (loading) {
+    return (
+      <div className="modal-backdrop" role="presentation">
+        <section className="detail-modal" role="dialog" aria-modal="true" aria-labelledby="detail-title">
+          <div className="detail-modal-header"><h2 id="detail-title">Incident details</h2><button className="icon-button" aria-label="Close incident details" onClick={onClose}><Icon name="close" /></button></div>
+          <LoadingState label="Loading incident details and activity" />
+        </section>
+      </div>
+    );
+  }
 
   return (
     <div className="modal-backdrop" role="presentation" onMouseDown={(event) => {
@@ -498,7 +686,7 @@ function IncidentDetail({ incidentId, token, onClose }) {
           <div><span className="eyebrow">INCIDENT DETAILS</span><h2 id="detail-title">{incident?.title || 'Incident'}</h2></div>
           <button className="icon-button" aria-label="Close incident details" onClick={onClose}><Icon name="close" /></button>
         </div>
-        {loading ? <LoadingState label="Loading incident details" /> : error ? <ErrorBanner message={error} /> : incident && (
+        {error ? <ErrorBanner message={error} onRetry={loadDetails} /> : incident && (
           <>
             <div className="detail-meta">
               <StatusBadge status={incident.status} />
@@ -509,11 +697,108 @@ function IncidentDetail({ incidentId, token, onClose }) {
             <p className="detail-description">{incident.description}</p>
             <div className="detail-facts">
               <div><span>Category</span><strong>{incident.category}</strong></div>
-              <div><span>Reported by</span><strong>{incident.reportedBy?.name || 'Unknown'}</strong></div>
-              <div><span>Assigned to</span><strong>{incident.assignedTo?.name || 'Unassigned'}</strong></div>
+              <div><span>Service</span><strong>{incident.service?.name || 'Unknown service'}</strong></div>
+              <div><span>Reported by</span><strong>{incident.reportedBy?.name || 'Unknown'}{incident.reportedBy?.role ? ` · ${incident.reportedBy.role}` : ''}</strong></div>
+              <div><span>Assigned to</span><strong>{getAssigneeLabel(incident.assignedTo)}</strong></div>
+              <div><span>Severity / status</span><strong>{incident.severity} · {STATUS_LABELS[incident.status] || incident.status}</strong></div>
               {incident.rootCause && <div><span>Root cause</span><strong>{incident.rootCause}</strong></div>}
               {incident.resolutionNotes && <div className="detail-resolution"><span>Resolution</span><strong>{incident.resolutionNotes}</strong></div>}
+              {incident.resolvedAt && <div><span>Resolved date</span><strong>{formatDate(incident.resolvedAt)}</strong></div>}
             </div>
+
+            {actionError && <ErrorBanner message={actionError} />}
+            {actionMessage && <p className="form-success" role="status">{actionMessage}</p>}
+
+            {incident.status === 'closed' ? (
+              <p className="workflow-note">This is a legacy closed incident. It is available for review but cannot be changed.</p>
+            ) : (
+              <div className="incident-actions-grid">
+                {(user.role === 'admin' ||
+                  (user.role === 'engineer' && getAssigneeId(incident.assignedTo) === user.id)) && (
+                  <section className="workflow-card">
+                    <div className="workflow-card-heading"><div><h3>Incident details</h3><p>Update approved incident fields.</p></div></div>
+                    {!editing
+                      ? <button className="button button-secondary" onClick={beginEdit} disabled={saving}>Edit incident</button>
+                      : (
+                        <form className="workflow-form" onSubmit={submitEdit}>
+                          <label className="field"><span>Title</span><input value={editForm.title} onChange={(event) => setEditForm({ ...editForm, title: event.target.value })} minLength={5} maxLength={150} required /></label>
+                          <label className="field"><span>Description</span><textarea rows="3" value={editForm.description} onChange={(event) => setEditForm({ ...editForm, description: event.target.value })} minLength={10} maxLength={5000} required /></label>
+                          <div className="form-two-col">
+                            <label className="field"><span>Severity</span><select value={editForm.severity} onChange={(event) => setEditForm({ ...editForm, severity: event.target.value })}>{SEVERITIES.map((severity) => <option key={severity}>{severity}</option>)}</select></label>
+                            <label className="field"><span>Category</span><select value={editForm.category} onChange={(event) => setEditForm({ ...editForm, category: event.target.value })}>{CATEGORIES.map((category) => <option key={category}>{category}</option>)}</select></label>
+                          </div>
+                          <label className="field"><span>Service</span>
+                            <select value={editForm.service} onChange={(event) => setEditForm({ ...editForm, service: event.target.value })} required>
+                              {incident.service && !services.some((service) => service._id === String(incident.service._id || incident.service)) && (
+                                <option value={String(incident.service._id || incident.service)} disabled>{incident.service.name || 'Current service'} (archived)</option>
+                              )}
+                              {services.map((service) => <option key={service._id} value={service._id}>{service.name}</option>)}
+                            </select>
+                          </label>
+                          <label className="field"><span>Root cause <em>Optional</em></span><textarea rows="2" maxLength={5000} value={editForm.rootCause} onChange={(event) => setEditForm({ ...editForm, rootCause: event.target.value })} /></label>
+                          <div className="workflow-button-row">
+                            <button type="button" className="button button-secondary" onClick={() => setEditing(false)} disabled={saving}>Cancel</button>
+                            <button className="button button-primary" disabled={saving}>{saving ? 'Saving…' : 'Save changes'}</button>
+                          </div>
+                        </form>
+                      )}
+                  </section>
+                )}
+
+                {(user.role === 'admin' ||
+                  (user.role === 'engineer' && incident.assignedTo == null)) && (
+                  <section className="workflow-card">
+                    <div className="workflow-card-heading"><div><h3>Assignment</h3><p>{user.role === 'admin' ? 'Assign to an eligible team member.' : 'Claim this unassigned incident.'}</p></div></div>
+                    {user.role === 'admin' ? (
+                      <>
+                        <form className="workflow-form" onSubmit={submitAssignment}>
+                          <label className="field"><span>Assignee user ID</span><input value={assigneeId} onChange={(event) => setAssigneeId(event.target.value)} placeholder="24-character user ID" maxLength={24} pattern="[a-fA-F0-9]{24}" title="Enter a valid 24-character user ID" /></label>
+                          <p className="form-hint">No user directory is available. The server verifies the user exists and has an Admin or Engineer role.</p>
+                          <button className="button button-primary" disabled={saving || !assigneeId.trim()}>{saving ? 'Updating…' : 'Assign user'}</button>
+                        </form>
+                        <div className="workflow-button-row workflow-secondary-actions">
+                          <button className="button button-secondary" onClick={assignToSelf} disabled={saving}>Assign to me</button>
+                          {incident.assignedTo != null && <button className="button button-danger" onClick={unassignIncident} disabled={saving}>Unassign</button>}
+                        </div>
+                      </>
+                    ) : (
+                      <button className="button button-primary" onClick={assignToSelf} disabled={saving}>{saving ? 'Claiming…' : 'Claim for me'}</button>
+                    )}
+                  </section>
+                )}
+
+                {(user.role === 'admin' ||
+                  (user.role === 'engineer' && getAssigneeId(incident.assignedTo) === user.id)) && (
+                  <section className="workflow-card">
+                    <div className="workflow-card-heading"><div><h3>Status workflow</h3><p>Move the incident through an approved transition.</p></div><StatusBadge status={incident.status} /></div>
+                    {incident.status === 'resolved' ? (
+                      <form className="workflow-form" onSubmit={reopenIncident}>
+                        <label className="field"><span>Reopen reason</span><textarea rows="2" minLength={1} maxLength={5000} value={reopenReason} onChange={(event) => setReopenReason(event.target.value)} required /></label>
+                        <p className="form-hint">Reopening clears resolution fields; the previous resolution remains in activity history.</p>
+                        <button className="button button-secondary" disabled={saving || !reopenReason.trim()}>{saving ? 'Reopening…' : 'Reopen to Investigating'}</button>
+                      </form>
+                    ) : (
+                      <form className="workflow-form" onSubmit={changeStatus}>
+                        <label className="field"><span>Next status</span>
+                          <select value={targetStatus} onChange={(event) => setTargetStatus(event.target.value)} required>
+                            <option value="">Choose next status</option>
+                            {(INCIDENT_TRANSITIONS[incident.status] || []).map((status) => <option key={status} value={status}>{STATUS_LABELS[status]}</option>)}
+                          </select>
+                        </label>
+                        {targetStatus === 'resolved' && (
+                          <>
+                            <label className="field"><span>Resolution notes</span><textarea rows="3" minLength={1} maxLength={5000} value={resolutionNotes} onChange={(event) => setResolutionNotes(event.target.value)} required /></label>
+                            <label className="field"><span>Root cause <em>Optional</em></span><textarea rows="2" maxLength={5000} value={resolutionRootCause} onChange={(event) => setResolutionRootCause(event.target.value)} /></label>
+                          </>
+                        )}
+                        <button className="button button-primary" disabled={saving || !targetStatus || (targetStatus === 'resolved' && !resolutionNotes.trim())}>{saving ? 'Updating…' : targetStatus === 'resolved' ? 'Resolve incident' : 'Update status'}</button>
+                      </form>
+                    )}
+                  </section>
+                )}
+              </div>
+            )}
+
             <div className="detail-history">
               <SectionHeading title="Activity history" description="Chronological audit history for this incident." />
               <ActivityTimeline activities={activities} />
@@ -814,6 +1099,9 @@ function Workspace({ auth, onLogout }) {
         <IncidentDetail
           incidentId={selectedIncident}
           token={auth.token}
+          user={auth.user}
+          services={services}
+          onRefresh={refresh}
           onClose={() => setSelectedIncident('')}
         />
       )}

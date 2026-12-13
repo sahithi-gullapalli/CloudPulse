@@ -134,6 +134,8 @@ button:disabled { cursor: not-allowed; opacity: .65; }
 .button-primary:hover:not(:disabled) { background: var(--blue-dark); box-shadow: 0 7px 16px rgba(68,103,232,.23); }
 .button-secondary { color: #51617b; border-color: #e1e7f0; background: #fff; }
 .button-secondary:hover:not(:disabled) { border-color: #cdd7e8; background: #f9fbff; }
+.button-danger { color: #b94a59; border-color: #f0d7dc; background: #fff8f8; }
+.button-danger:hover:not(:disabled) { border-color: #e9c2c9; background: #fff0f2; }
 .button-dark { color: #fff; background: #24365d; }
 .button-dark:hover { background: #1a2b50; }
 .button-wide { width: 100%; }
@@ -172,6 +174,7 @@ button:disabled { cursor: not-allowed; opacity: .65; }
 .incident-row-main strong, .incident-row-main small { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .incident-row-main strong { color: #2f3c53; font-size: 11px; font-weight: 700; }
 .incident-row-main small { margin-top: 5px; color: #9ba6b7; font-size: 9px; }
+.incident-row-assignee { display: block; max-width: 180px; margin-top: 4px; overflow: hidden; color: #8491a4; font-size: 8px; text-overflow: ellipsis; white-space: nowrap; }
 .dot-separator { padding: 0 4px; }
 .badge { display: inline-flex; align-items: center; padding: 5px 7px; border-radius: 6px; font-size: 9px; font-weight: 700; white-space: nowrap; }
 .status-open { color: #be8126; background: #fff5e6; }
@@ -318,6 +321,21 @@ button:disabled { cursor: not-allowed; opacity: .65; }
 .detail-facts span { color: #9aa5b5; font-size: 9px; }
 .detail-facts strong { margin-top: 5px; overflow-wrap: anywhere; color: #45536b; font-size: 10px; font-weight: 600; }
 .detail-facts .detail-resolution { grid-column: 1 / -1; }
+.incident-actions-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; margin-top: 18px; }
+.workflow-card { display: grid; align-content: start; gap: 12px; min-width: 0; padding: 14px; border: 1px solid #e9edf4; border-radius: 10px; background: #fcfdff; }
+.workflow-card-heading { display: flex; align-items: flex-start; justify-content: space-between; gap: 10px; }
+.workflow-card-heading h3 { margin: 0; color: #34425a; font-family: Manrope, sans-serif; font-size: 12px; font-weight: 800; }
+.workflow-card-heading p { margin: 4px 0 0; color: #929eaf; font-size: 9px; line-height: 1.5; }
+.workflow-form { display: grid; gap: 10px; }
+.workflow-form .field { font-size: 9px; }
+.workflow-form .field input, .workflow-form .field select, .workflow-form .field textarea { font-size: 10px; }
+.workflow-form .field textarea { min-height: 68px; }
+.workflow-form .form-two-col { gap: 8px; }
+.workflow-form .button { justify-self: start; }
+.workflow-button-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.workflow-secondary-actions { padding-top: 10px; border-top: 1px solid #edf0f5; }
+.workflow-note { margin: 16px 0 0; padding: 12px; color: #68778e; border: 1px solid #e8ebf0; border-radius: 8px; background: #f8f9fb; font-size: 10px; line-height: 1.6; }
+.field em { color: #9aa5b5; font-size: 9px; font-style: normal; font-weight: 400; }
 .detail-history { margin-top: 22px; }
 .detail-history .section-heading { margin-bottom: 9px; }
 
@@ -414,6 +432,8 @@ button:disabled { cursor: not-allowed; opacity: .65; }
   .activity-picker { width: 48%; min-width: 135px; }
   .detail-modal { padding: 17px; }
   .detail-facts { grid-template-columns: repeat(2, 1fr); }
+  .incident-actions-grid { grid-template-columns: 1fr; }
+  .workflow-card { padding: 12px; }
   .timeline-title { flex-direction: column; gap: 4px; }
   .change-summary b { max-width: 85px; }
   .login-panel { padding: 28px 25px 20px; }

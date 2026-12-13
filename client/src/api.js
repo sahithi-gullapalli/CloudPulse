@@ -16,7 +16,9 @@ export async function api(path, { token, body, method } = {}) {
   }
   if (!json?.success) {
     const details = json?.errors?.map((e) => `${e.field}: ${e.message}`).join('. ');
-    throw new Error(details || json?.message || 'Cannot reach the server. Is it running?');
+    const error = new Error(details || json?.message || 'Cannot reach the server. Is it running?');
+    error.status = res.status;
+    throw error;
   }
   return json.data;
 }
