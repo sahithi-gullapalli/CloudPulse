@@ -7,12 +7,16 @@ const { validateIncidentId } = require('../validators/incidentReadValidator');
 const {
   validateIncidentUpdate,
   validateIncidentAssignment,
+  validateIncidentStatus,
+  validateIncidentReopen,
 } = require('../validators/incidentWorkflowValidators');
 const {
   getIncident,
   getIncidentActivities,
   updateIncident,
   assignIncident,
+  updateIncidentStatus,
+  reopenIncident,
   createIncident,
 } = require('../controllers/incidentController');
 
@@ -39,6 +43,22 @@ router.patch(
   validateIncidentId,
   validateIncidentAssignment,
   assignIncident
+);
+router.patch(
+  '/:id/status',
+  authenticate,
+  authorize('admin', 'engineer'),
+  validateIncidentId,
+  validateIncidentStatus,
+  updateIncidentStatus
+);
+router.post(
+  '/:id/reopen',
+  authenticate,
+  authorize('admin', 'engineer'),
+  validateIncidentId,
+  validateIncidentReopen,
+  reopenIncident
 );
 router.patch(
   '/:id',

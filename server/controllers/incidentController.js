@@ -5,6 +5,12 @@ const Service = require('../models/Service');
 const User = require('../models/User');
 const { success, failure } = require('../utils/apiResponse');
 
+const STATUS_TRANSITIONS = {
+  open: ['investigating'],
+  investigating: ['monitoring'],
+  monitoring: ['investigating', 'resolved'],
+};
+
 class IncidentActionError extends Error {
   constructor(status, message, errors = []) {
     super(message);
@@ -253,6 +259,135 @@ async function assignIncident(req, res, next) {
   );
 }
 
+async function updateIncidentStatus(req, res, next) {
+  return mutateIncident(
+    req,
+    res,
+    next,
+    'Incident status updated successfully',
+    async (incident, session, expectedVersion) => {
+      if (
+        req.user.role === 'engineer' &&
+        String(incident.assignedTo) !== req.user.id
+      ) {
+        throw new IncidentActionError(403, 'Engineers can only manage incidents assigned to them');
+      }
+
+      const allowedTargets = STATUS_TRANSITIONS[incident.status] || [];
+      if (!allowedTargets.includes(req.body.status)) {
+        throw new IncidentActionError(
+          409,
+          `Cannot transition incident from ${incident.status} to ${req.body.status}`
+        );
+      }
+
+      const resolving = req.body.status === 'resolved';
+      const set = {
+        status: req.body.status,
+        ...(resolving ? { resolvedAt: new Date(), resolutionNotes: req.body.resolutionNotes } : {}),
+      };
+      if (resolving && req.body.rootCause !== undefined) {
+        set.rootCause = req.body.rootCause;
+      }
+
+      const updated = await Incident.findOneAndUpdate(
+        incidentVersionFilter(incident._id, expectedVersion),
+        { $set: set, $inc: { __v: 1 } },
+        { new: true, runValidators: true, session }
+      );
+      if (!updated) {
+        throw new IncidentActionError(409, 'Incident was changed by another request');
+      }
+
+      const action = resolving ? 'incident_resolved' : 'incident_status_changed';
+      const details = {
+        changes: [{
+          field: 'status',
+          before: incident.status,
+          after: updated.status,
+        }],
+        ...(resolving
+          ? {
+            resolutionNotes: updated.resolutionNotes,
+            rootCause: updated.rootCause || null,
+          }
+          : {}),
+      };
+      await Activity.create(
+        [{
+          action,
+          incident: updated._id,
+          actor: req.user.id,
+          message: resolving
+            ? `Incident "${updated.title}" was resolved`
+            : `Incident "${updated.title}" status changed to ${updated.status}`,
+          details,
+        }],
+        { session }
+      );
+      return updated;
+    }
+  );
+}
+
+async function reopenIncident(req, res, next) {
+  return mutateIncident(
+    req,
+    res,
+    next,
+    'Incident reopened successfully',
+    async (incident, session, expectedVersion) => {
+      if (
+        req.user.role === 'engineer' &&
+        String(incident.assignedTo) !== req.user.id
+      ) {
+        throw new IncidentActionError(403, 'Engineers can only manage incidents assigned to them');
+      }
+      if (incident.status !== 'resolved') {
+        throw new IncidentActionError(409, 'Only resolved incidents can be reopened');
+      }
+
+      const previousResolution = {
+        resolvedAt: incident.resolvedAt || null,
+        resolutionNotes: incident.resolutionNotes || null,
+        rootCause: incident.rootCause || null,
+      };
+      const updated = await Incident.findOneAndUpdate(
+        incidentVersionFilter(incident._id, expectedVersion),
+        {
+          $set: { status: 'investigating' },
+          $unset: { resolvedAt: 1, resolutionNotes: 1, rootCause: 1 },
+          $inc: { __v: 1 },
+        },
+        { new: true, runValidators: true, session }
+      );
+      if (!updated) {
+        throw new IncidentActionError(409, 'Incident was changed by another request');
+      }
+
+      await Activity.create(
+        [{
+          action: 'incident_reopened',
+          incident: updated._id,
+          actor: req.user.id,
+          message: `Incident "${updated.title}" was reopened`,
+          details: {
+            changes: [{
+              field: 'status',
+              before: 'resolved',
+              after: 'investigating',
+            }],
+            reason: req.body.reason,
+            previousResolution,
+          },
+        }],
+        { session }
+      );
+      return updated;
+    }
+  );
+}
+
 async function createIncident(req, res, next) {
   let session;
   try {
@@ -335,5 +470,7 @@ module.exports = {
   getIncidentActivities,
   updateIncident,
   assignIncident,
+  updateIncidentStatus,
+  reopenIncident,
   createIncident,
 };

@@ -1,8 +1,7 @@
-const { SEVERITIES, CATEGORIES } = require('../models/Incident');
+const { SEVERITIES, CATEGORIES, STATUSES } = require('../models/Incident');
 const { failure } = require('../utils/apiResponse');
 
 const UPDATE_FIELDS = ['title', 'description', 'severity', 'category', 'service', 'rootCause'];
-const STATUS_TARGETS = ['investigating', 'monitoring', 'resolved'];
 const isObjectId = (value) => typeof value === 'string' && /^[a-f\d]{24}$/i.test(value);
 
 function objectBody(req, res, next) {
@@ -132,10 +131,10 @@ function validateIncidentStatus(req, res, next) {
   const clean = {};
   validateAllowedFields(req.body, ['status', 'resolutionNotes', 'rootCause'], errors);
 
-  if (!STATUS_TARGETS.includes(req.body.status)) {
+  if (!STATUSES.includes(req.body.status)) {
     errors.push({
       field: 'status',
-      message: `Must be one of: ${STATUS_TARGETS.join(', ')}`,
+      message: `Must be one of: ${STATUSES.join(', ')}`,
     });
   } else {
     clean.status = req.body.status;

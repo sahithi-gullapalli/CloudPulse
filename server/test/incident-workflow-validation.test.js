@@ -249,9 +249,7 @@ test('status validator accepts supported target requests and requires valid reso
     { status: 'resolved', resolutionNotes: '' },
     { status: 'resolved', resolutionNotes: '   ' },
     { status: 'resolved', resolutionNotes: 'restored', rootCause: 123 },
-    { status: 'open' },
-    { status: 'closed' },
-    { status: 'unknown' },
+    { status: 'pending' },
     { status: 'monitoring', resolutionNotes: 'Not resolving yet.' },
     { status: 'investigating', extra: true },
   ]) {
@@ -308,7 +306,7 @@ test('incident creation validation retains its existing allowlist and payload sh
   assert.equal(protectedPayload.res.statusCode, 400);
 });
 
-test('workflow status validator targets only statuses in the non-reopen lifecycle', () => {
+test('workflow status validator accepts known statuses for controller transition checks', () => {
   assert.deepEqual(Incident.STATUSES, [
     'open',
     'investigating',
@@ -316,4 +314,7 @@ test('workflow status validator targets only statuses in the non-reopen lifecycl
     'resolved',
     'closed',
   ]);
+  assert.equal(runValidator(validateIncidentStatus, { status: 'open' }).nextCalled, true);
+  assert.equal(runValidator(validateIncidentStatus, { status: 'closed' }).nextCalled, true);
+  assert.equal(runValidator(validateIncidentStatus, { status: 'pending' }).nextCalled, false);
 });
