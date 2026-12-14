@@ -411,10 +411,16 @@ async function createIncident(req, res, next) {
     ) {
       return failure(res, 403, 'Engineers can only assign incidents to themselves');
     }
-    if (assignedTo && !(await User.exists({ _id: assignedTo }))) {
-      return failure(res, 404, 'Assignee not found', [
-        { field: 'assignedTo', message: 'No user exists with this ID' },
-      ]);
+    if (assignedTo) {
+      const assignee = await User.findById(assignedTo).select('role');
+      if (!assignee) {
+        return failure(res, 404, 'Assignee not found', [
+          { field: 'assignedTo', message: 'No user exists with this ID' },
+        ]);
+      }
+      if (!['admin', 'engineer'].includes(assignee.role)) {
+        return failure(res, 403, 'Incidents can only be assigned to admins or engineers');
+      }
     }
 
     let incident;

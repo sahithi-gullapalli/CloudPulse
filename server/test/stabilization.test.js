@@ -201,6 +201,18 @@ test('stabilized API preserves login, reads, incident creation, and JSON 404', {
   assert.equal(missingResponse.status, 404);
   const missing = await missingResponse.json();
   assert.deepEqual(missing, { success: false, message: 'Not found', errors: [] });
+
+  const oversizedResponse = await fetch(`${baseUrl}/api/auth/login`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ padding: 'x'.repeat(101 * 1024) }),
+  });
+  assert.equal(oversizedResponse.status, 413);
+  assert.deepEqual(await oversizedResponse.json(), {
+    success: false,
+    message: 'Request body is too large',
+    errors: [],
+  });
 });
 
 test('database close is shared, runs once, and disconnects before stopping the replica set', { timeout: 120000 }, async (t) => {
@@ -476,8 +488,19 @@ test('RBAC enforces roles on direct API requests and applies role changes immedi
     'Admin assigned incident',
     { assignedTo: viewer.id }
   ));
-  assert.equal(adminCreate.status, 201);
-  assert.equal((await adminCreate.json()).data.assignedTo, viewer.id);
+  assert.equal(adminCreate.status, 403);
+  assert.deepEqual(await adminCreate.json(), {
+    success: false,
+    message: 'Incidents can only be assigned to admins or engineers',
+    errors: [],
+  });
+
+  const adminEngineerCreate = await create(adminLogin.token, incidentBody(
+    'Admin assigned engineer incident',
+    { assignedTo: engineer.id }
+  ));
+  assert.equal(adminEngineerCreate.status, 201);
+  assert.equal((await adminEngineerCreate.json()).data.assignedTo, engineer.id);
 
   const engineerSelfCreate = await create(engineerLogin.token, incidentBody(
     'Engineer self assignment',

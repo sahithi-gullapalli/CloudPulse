@@ -15,6 +15,9 @@ module.exports = function errorHandler(err, req, res, next) {
   if (err.type === 'entity.parse.failed') {
     return failure(res, 400, 'Malformed JSON body');
   }
+  if (err.type === 'entity.too.large') {
+    return failure(res, 413, 'Request body is too large');
+  }
   if (err.name === 'ValidationError') {
     const errors = Object.values(err.errors).map((e) => ({ field: e.path, message: e.message }));
     return failure(res, 400, 'Validation failed', errors);

@@ -25,7 +25,11 @@ async function send(baseUrl, method, path, body) {
     headers: body ? { 'Content-Type': 'application/json' } : {},
     ...(body ? { body: JSON.stringify(body) } : {}),
   });
-  return { status: response.status, json: await response.json() };
+  return {
+    status: response.status,
+    json: await response.json(),
+    retryAfter: response.headers.get('retry-after'),
+  };
 }
 
 test('registration validates input, creates a safe Viewer, and preserves login behavior', {
@@ -132,6 +136,17 @@ test('registration validates input, creates a safe Viewer, and preserves login b
   });
   assert.equal(duplicate.status, 409);
 
+  const limitedRegistration = await send(baseUrl, 'POST', '/api/auth/register', {
+    name: 'Rate Limited User',
+    email: 'rate-limited@example.test',
+    password: 'StrongPass123',
+  });
+  assert.equal(limitedRegistration.status, 429);
+  assert.equal(limitedRegistration.json.success, false);
+  assert.equal(limitedRegistration.json.message, 'Too many requests. Please try again later.');
+  assert.deepEqual(limitedRegistration.json.errors, []);
+  assert.ok(Number(limitedRegistration.retryAfter) > 0);
+
   const login = await send(baseUrl, 'POST', '/api/auth/login', {
     email: 'NEW.USER@example.test',
     password: 'StrongPass123',
@@ -139,4 +154,21 @@ test('registration validates input, creates a safe Viewer, and preserves login b
   assert.equal(login.status, 200);
   assert.equal(login.json.data.user.role, 'viewer');
   assert.ok(login.json.data.token);
+
+  for (let attempt = 0; attempt < 9; attempt += 1) {
+    const invalidLogin = await send(baseUrl, 'POST', '/api/auth/login', {
+      email: 'new.user@example.test',
+      password: 'WrongPassword123',
+    });
+    assert.equal(invalidLogin.status, 401);
+  }
+  const limitedLogin = await send(baseUrl, 'POST', '/api/auth/login', {
+    email: 'new.user@example.test',
+    password: 'WrongPassword123',
+  });
+  assert.equal(limitedLogin.status, 429);
+  assert.equal(limitedLogin.json.success, false);
+  assert.equal(limitedLogin.json.message, 'Too many requests. Please try again later.');
+  assert.deepEqual(limitedLogin.json.errors, []);
+  assert.ok(Number(limitedLogin.retryAfter) > 0);
 });
