@@ -5,12 +5,15 @@ const User = require('../models/User');
 const Incident = require('../models/Incident');
 const authenticate = require('../middleware/authenticate');
 const authorize = require('../middleware/authorize');
+const createRateLimiter = require('../middleware/rateLimit');
 const { success, failure } = require('../utils/apiResponse');
 
 const router = express.Router();
 const allowRead = authorize(...User.ROLES);
+const limitLogin = createRateLimiter({ windowMs: 15 * 60 * 1000, maxRequests: 10 });
+const limitRegistration = createRateLimiter({ windowMs: 60 * 60 * 1000, maxRequests: 10 });
 
-router.post('/auth/register', async (req, res, next) => {
+router.post('/auth/register', limitRegistration, async (req, res, next) => {
   const body = req.body;
   if (!body || typeof body !== 'object' || Array.isArray(body)) {
     return failure(res, 400, 'Request body must be a JSON object');
@@ -85,7 +88,7 @@ router.post('/auth/register', async (req, res, next) => {
   }
 });
 
-router.post('/auth/login', async (req, res, next) => {
+router.post('/auth/login', limitLogin, async (req, res, next) => {
   try {
     const { email, password } = req.body || {};
     if (typeof email !== 'string' || typeof password !== 'string') {
