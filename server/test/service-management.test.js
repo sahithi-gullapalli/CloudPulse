@@ -6,6 +6,7 @@ const { MongoMemoryReplSet } = require('mongodb-memory-server');
 
 const connectDB = require('../config/db');
 const Activity = require('../models/Activity');
+const MonitoringConfig = require('../models/MonitoringConfig');
 const Service = require('../models/Service');
 const User = require('../models/User');
 const { createApp } = require('../server');
@@ -209,6 +210,47 @@ test('service management enforces CRUD roles and preserves incident history', { 
     assert.equal(duplicateName.status, 409);
   });
 
+  await t.test('manual health updates are allowed while monitoring is disabled and rejected while enabled', async () => {
+    await MonitoringConfig.create({ service: createdService._id, enabled: true });
+
+    const descriptionOnly = await send(
+      baseUrl,
+      'PATCH',
+      `/api/services/${createdService._id}`,
+      adminToken,
+      {
+        description: 'Monitoring-enabled metadata edit',
+        healthStatus: createdService.healthStatus,
+      }
+    );
+    assert.equal(descriptionOnly.status, 200);
+
+    const blockedHealthEdit = await send(
+      baseUrl,
+      'PATCH',
+      `/api/services/${createdService._id}`,
+      adminToken,
+      { healthStatus: 'degraded' }
+    );
+    assert.equal(blockedHealthEdit.status, 409);
+    assert.match(blockedHealthEdit.json.message, /Disable monitoring/);
+    assert.equal((await Service.findById(createdService._id)).healthStatus, 'operational');
+
+    await MonitoringConfig.updateOne(
+      { service: createdService._id },
+      { $set: { enabled: false } }
+    );
+    const allowedHealthEdit = await send(
+      baseUrl,
+      'PATCH',
+      `/api/services/${createdService._id}`,
+      adminToken,
+      { healthStatus: 'degraded' }
+    );
+    assert.equal(allowedHealthEdit.status, 200);
+    assert.equal(allowedHealthEdit.json.data.healthStatus, 'degraded');
+  });
+
   await t.test('unknown service IDs return consistent errors', async () => {
     const unknownId = '000000000000000000000001';
     assert.equal((await send(baseUrl, 'GET', `/api/services/${unknownId}`, adminToken)).status, 404);
@@ -295,7 +337,13 @@ test('service management enforces CRUD roles and preserves incident history', { 
     const events = await Activity.find({ service: createdService._id }).sort('createdAt');
     assert.deepEqual(
       events.map((event) => event.action),
-      ['service_created', 'service_updated', 'service_archived']
+      [
+        'service_created',
+        'service_updated',
+        'service_updated',
+        'service_updated',
+        'service_archived',
+      ]
     );
     for (const event of events) {
       assert.equal(String(event.service), createdService._id);

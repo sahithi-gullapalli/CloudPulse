@@ -24,3 +24,16 @@ To keep data, copy server/.env.example to server/.env, set MONGO_URI
 (MongoDB Atlas, or a local replica set), JWT_SECRET, and SEED_DEMO=true.
 
 Demo login is for local testing only.
+
+## Simulated monitoring
+
+Monitoring is disabled for each service until an Admin enables it in the monitoring
+configuration API. Enabled services are evaluated using simulated metrics only;
+these values are not cloud-provider telemetry. The evaluation loop runs once at
+startup and then schedules each next run after the previous run completes.
+`MONITORING_INTERVAL_MS` controls the delay between evaluations (default: 30000).
+
+Run one backend instance at a time. Multiple instances can create duplicate
+evaluations and require distributed coordination, which CloudPulse does not yet
+provide. Monitoring recovery resolves alerts and restores service health after
+two consecutive healthy checks; it does not resolve or reopen incidents.

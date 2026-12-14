@@ -20,6 +20,7 @@ const NAV_ITEMS = [
   { id: 'dashboard', label: 'Dashboard', icon: 'grid' },
   { id: 'incidents', label: 'Incidents', icon: 'alert' },
   { id: 'services', label: 'Services', icon: 'layers' },
+  { id: 'monitoring', label: 'Monitoring', icon: 'activity' },
   { id: 'activity', label: 'Activity', icon: 'activity' },
   { id: 'analytics', label: 'Analytics', icon: 'chart' },
 ];
@@ -154,8 +155,28 @@ function countBy(items, field, values) {
   }, {});
 }
 
-function Login({ onLogin }) {
-  const [email, setEmail] = useState('admin@cloudpulse.dev');
+function AuthVisual() {
+  return (
+    <aside className="login-visual" aria-hidden="true">
+      <div className="visual-orbit orbit-one" />
+      <div className="visual-orbit orbit-two" />
+      <div className="visual-orbit orbit-three" />
+      <div className="visual-cloud"><Icon name="cloud" size={74} /></div>
+      <div className="visual-card visual-card-top">
+        <span className="visual-pulse" />
+        <div><strong>All systems operational</strong><small>Cloud infrastructure overview</small></div>
+      </div>
+      <div className="visual-card visual-card-bottom">
+        <span className="visual-icon"><Icon name="activity" size={19} /></span>
+        <div><strong>Incident response</strong><small>Stay ahead of service disruptions</small></div>
+      </div>
+      <span className="visual-caption">One calm place to manage the unexpected.</span>
+    </aside>
+  );
+}
+
+function Login({ onLogin, onCreateAccount, successMessage, initialEmail }) {
+  const [email, setEmail] = useState(initialEmail || 'admin@cloudpulse.dev');
   const [password, setPassword] = useState('');
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
@@ -189,6 +210,7 @@ function Login({ onLogin }) {
         <form className="login-form" onSubmit={submit}>
           <h2>Welcome back</h2>
           <p className="muted">Enter your credentials to access your workspace.</p>
+          {successMessage && <p className="form-success" role="status">{successMessage}</p>}
           <label className="field">
             <span>Email address</span>
             <input
@@ -213,24 +235,114 @@ function Login({ onLogin }) {
           <button className="button button-primary button-wide" disabled={loading}>
             {loading ? <><span className="spinner spinner-light" /> Signing in…</> : 'Sign in'}
           </button>
+          <p className="auth-switch">
+            New to CloudPulse?{' '}
+            <button type="button" className="text-button" onClick={onCreateAccount}>Create account</button>
+          </p>
         </form>
         <p className="login-footer">Secure access · CloudPulse Incident Management</p>
       </section>
-      <aside className="login-visual" aria-hidden="true">
-        <div className="visual-orbit orbit-one" />
-        <div className="visual-orbit orbit-two" />
-        <div className="visual-orbit orbit-three" />
-        <div className="visual-cloud"><Icon name="cloud" size={74} /></div>
-        <div className="visual-card visual-card-top">
-          <span className="visual-pulse" />
-          <div><strong>All systems operational</strong><small>Cloud infrastructure overview</small></div>
+      <AuthVisual />
+    </main>
+  );
+}
+
+function CreateAccount({ onRegistered, onSignIn }) {
+  const [name, setName] = useState('');
+  const [email, setEmail] = useState('');
+  const [password, setPassword] = useState('');
+  const [confirmPassword, setConfirmPassword] = useState('');
+  const [error, setError] = useState('');
+  const [loading, setLoading] = useState(false);
+
+  async function submit(event) {
+    event.preventDefault();
+    setError('');
+    if (password !== confirmPassword) {
+      setError('Passwords do not match.');
+      return;
+    }
+    setLoading(true);
+    try {
+      const result = await api('/auth/register', {
+        method: 'POST',
+        body: { name, email, password },
+      });
+      onRegistered(result.user.email);
+    } catch (requestError) {
+      setError(requestError.message);
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  return (
+    <main className="login-shell">
+      <section className="login-panel">
+        <div className="login-brand"><Brand /></div>
+        <div className="login-copy">
+          <span className="eyebrow">INCIDENT OPERATIONS</span>
+          <h1>Bring your team into focus.</h1>
+          <p>Create an account to coordinate cloud incident response with CloudPulse.</p>
         </div>
-        <div className="visual-card visual-card-bottom">
-          <span className="visual-icon"><Icon name="activity" size={19} /></span>
-          <div><strong>Incident response</strong><small>Stay ahead of service disruptions</small></div>
-        </div>
-        <span className="visual-caption">One calm place to manage the unexpected.</span>
-      </aside>
+        <form className="login-form register-form" onSubmit={submit}>
+          <h2>Create your account</h2>
+          <p className="muted">New accounts start with Viewer access.</p>
+          <label className="field">
+            <span>Full name</span>
+            <input
+              type="text"
+              autoComplete="name"
+              maxLength={100}
+              value={name}
+              onChange={(event) => setName(event.target.value)}
+              required
+            />
+          </label>
+          <label className="field">
+            <span>Email address</span>
+            <input
+              type="email"
+              autoComplete="email"
+              value={email}
+              onChange={(event) => setEmail(event.target.value)}
+              required
+            />
+          </label>
+          <label className="field">
+            <span>Password</span>
+            <input
+              type="password"
+              autoComplete="new-password"
+              minLength={8}
+              value={password}
+              onChange={(event) => setPassword(event.target.value)}
+              required
+            />
+            <em>At least 8 characters, with uppercase, lowercase, and a number.</em>
+          </label>
+          <label className="field">
+            <span>Confirm password</span>
+            <input
+              type="password"
+              autoComplete="new-password"
+              value={confirmPassword}
+              onChange={(event) => setConfirmPassword(event.target.value)}
+              required
+            />
+          </label>
+          {error && <p className="form-error" role="alert">{error}</p>}
+          <button className="button button-primary button-wide" disabled={loading}>
+            {loading ? <><span className="spinner spinner-light" /> Creating account…</> : 'Create account'}
+          </button>
+          <p className="auth-switch">
+            Already have an account?{' '}
+            <button type="button" className="text-button" onClick={onSignIn}>Sign in</button>
+          </p>
+        </form>
+        <p className="login-footer">Secure access · CloudPulse Incident Management</p>
+      </section>
+      <AuthVisual />
     </main>
   );
 }
@@ -834,15 +946,75 @@ function IncidentsPage({ incidents, services, token, user, loading, error, onRet
   );
 }
 
-function ServicesPage({ services, loading, error, onRetry }) {
+function ServiceForm({ service, token, onSaved, onCancel }) {
+  const [form, setForm] = useState({
+    name: service?.name || '',
+    description: service?.description || '',
+    provider: service?.provider || 'other',
+    environment: service?.environment || 'development',
+    healthStatus: service?.healthStatus || 'operational',
+  });
+  const [error, setError] = useState('');
+  const [saving, setSaving] = useState(false);
+
+  async function submit(event) {
+    event.preventDefault();
+    setSaving(true);
+    setError('');
+    try {
+      await api(service ? `/services/${service._id}` : '/services', {
+        token,
+        method: service ? 'PATCH' : 'POST',
+        body: form,
+      });
+      onSaved();
+    } catch (requestError) {
+      setError(requestError.message);
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  return (
+    <form className="panel create-form" onSubmit={submit}>
+      <SectionHeading title={service ? 'Edit service' : 'Create service'} description="Changes are validated by the CloudPulse service API." />
+      <label className="field"><span>Name</span><input value={form.name} maxLength={120} onChange={(event) => setForm({ ...form, name: event.target.value })} required /></label>
+      <label className="field"><span>Description</span><textarea rows="3" maxLength={2000} value={form.description} onChange={(event) => setForm({ ...form, description: event.target.value })} /></label>
+      <div className="form-two-col">
+        <label className="field"><span>Provider</span><select value={form.provider} onChange={(event) => setForm({ ...form, provider: event.target.value })}>{['aws', 'azure', 'gcp', 'other'].map((value) => <option key={value} value={value}>{value.toUpperCase()}</option>)}</select></label>
+        <label className="field"><span>Environment</span><select value={form.environment} onChange={(event) => setForm({ ...form, environment: event.target.value })}>{['development', 'staging', 'production'].map((value) => <option key={value} value={value}>{value}</option>)}</select></label>
+      </div>
+      <label className="field"><span>Health status</span><select value={form.healthStatus} onChange={(event) => setForm({ ...form, healthStatus: event.target.value })}>{['operational', 'degraded', 'down'].map((value) => <option key={value} value={value}>{HEALTH_LABELS[value]}</option>)}</select></label>
+      {service && <p className="form-hint">If monitoring is enabled for this service, manual health changes are rejected until monitoring is disabled.</p>}
+      {error && <p className="form-error" role="alert">{error}</p>}
+      <div className="workflow-button-row">
+        <button className="button button-primary" disabled={saving}>{saving ? 'Saving…' : service ? 'Save changes' : 'Create service'}</button>
+        <button type="button" className="button button-secondary" onClick={onCancel} disabled={saving}>Cancel</button>
+      </div>
+    </form>
+  );
+}
+
+function ServicesPage({ services, loading, error, onRetry, token, user, onRefresh }) {
+  const [editing, setEditing] = useState(null);
+  const [creating, setCreating] = useState(false);
+  const [actionError, setActionError] = useState('');
+  const [archiving, setArchiving] = useState('');
+  const isAdmin = user.role === 'admin';
   const counts = countBy(services, 'healthStatus', ['operational', 'degraded', 'down']);
   return (
     <div className="page-stack">
       <div className="page-intro-row">
         <div><span className="eyebrow">CLOUD INVENTORY</span><h2>Services</h2><p>Health overview of active services across your environments.</p></div>
-        <span className="total-pill"><Icon name="layers" size={16} /> {services.length} active</span>
+        <div className="workflow-button-row">
+          <span className="total-pill"><Icon name="layers" size={16} /> {services.length} active</span>
+          {isAdmin && <button className="button button-primary" onClick={() => { setCreating(true); setEditing(null); setActionError(''); }}><Icon name="plus" size={15} /> Add service</button>}
+        </div>
       </div>
       <ErrorBanner message={error} onRetry={onRetry} />
+      <ErrorBanner message={actionError} />
+      {creating && <ServiceForm token={token} onSaved={() => { setCreating(false); onRefresh(); }} onCancel={() => setCreating(false)} />}
+      {editing && <ServiceForm key={editing._id} service={editing} token={token} onSaved={() => { setEditing(null); onRefresh(); }} onCancel={() => setEditing(null)} />}
       <section className="service-health-cards">
         {['operational', 'degraded', 'down'].map((status) => (
           <div className="service-health-card" key={status}>
@@ -855,13 +1027,29 @@ function ServicesPage({ services, loading, error, onRetry }) {
         {loading ? <LoadingState label="Loading services" /> : services.length ? (
           <div className="service-table-wrap">
             <table className="data-table">
-              <thead><tr><th>Service</th><th>Provider</th><th>Environment</th><th>Health</th></tr></thead>
+              <thead><tr><th>Service</th><th>Provider</th><th>Environment</th><th>Health</th>{isAdmin && <th>Actions</th>}</tr></thead>
               <tbody>{services.map((service) => (
                 <tr key={service._id}>
                   <td><span className={`service-monogram service-${service.healthStatus}`}>{service.name.slice(0, 1).toUpperCase()}</span><span className="table-main"><strong>{service.name}</strong><small>{service.description || 'No description'}</small></span></td>
                   <td><span className="provider-label">{service.provider?.toUpperCase()}</span></td>
                   <td><span className="environment-label">{service.environment}</span></td>
                   <td><HealthIndicator status={service.healthStatus} /></td>
+                    {isAdmin && <td><div className="workflow-button-row">
+                      <button className="button button-secondary button-small" onClick={() => { setEditing(service); setCreating(false); setActionError(''); }}>Edit</button>
+                      <button className="button button-danger button-small" disabled={archiving === service._id} onClick={async () => {
+                        if (!window.confirm(`Archive ${service.name}? Existing incidents will be retained.`)) return;
+                        setArchiving(service._id);
+                        setActionError('');
+                        try {
+                          await api(`/services/${service._id}`, { token, method: 'DELETE' });
+                          await onRefresh();
+                        } catch (requestError) {
+                          setActionError(requestError.message);
+                        } finally {
+                          setArchiving('');
+                        }
+                      }}>{archiving === service._id ? 'Archiving…' : 'Archive'}</button>
+                    </div></td>}
                 </tr>
               ))}</tbody>
             </table>
@@ -922,15 +1110,313 @@ function ActivityPage({ incidents, token }) {
   );
 }
 
-function AnalyticsPage() {
+const MONITORING_METRICS = [
+  { key: 'cpuPercent', label: 'CPU', unit: '%' },
+  { key: 'memoryPercent', label: 'Memory', unit: '%' },
+  { key: 'storagePercent', label: 'Storage', unit: '%' },
+  { key: 'latencyMs', label: 'Latency', unit: 'ms' },
+  { key: 'networkInBytesPerSecond', label: 'Network ingress', unit: 'B/s' },
+  { key: 'networkOutBytesPerSecond', label: 'Network egress', unit: 'B/s' },
+  { key: 'databaseConnections', label: 'Database connections', unit: '' },
+  { key: 'databaseQueryLatencyMs', label: 'DB query latency', unit: 'ms' },
+];
+
+function metricDisplay(value, unit) {
+  if (!Number.isFinite(Number(value))) return '—';
+  const formatted = Number(value).toLocaleString(undefined, { maximumFractionDigits: 1 });
+  if (unit === 'B/s' && Number(value) >= 1000000) {
+    return `${(Number(value) / 1000000).toFixed(1)} MB/s`;
+  }
+  return `${formatted}${unit ? ` ${unit}` : ''}`;
+}
+
+function MonitoringPage({ services, token, user, onSelectIncident, onRefresh }) {
+  const [serviceId, setServiceId] = useState(services[0]?._id || '');
+  const [config, setConfig] = useState(null);
+  const [checks, setChecks] = useState([]);
+  const [alerts, setAlerts] = useState([]);
+  const [loading, setLoading] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState('');
+  const [message, setMessage] = useState('');
+  const [acknowledging, setAcknowledging] = useState('');
+  const isAdmin = user.role === 'admin';
+  const selectedService = services.find((service) => service._id === serviceId);
+
+  useEffect(() => {
+    if (!services.some((service) => service._id === serviceId)) {
+      setServiceId(services[0]?._id || '');
+    }
+  }, [services, serviceId]);
+
+  const load = useCallback(async () => {
+    if (!serviceId) {
+      setConfig(null);
+      setChecks([]);
+      setAlerts([]);
+      return;
+    }
+    setLoading(true);
+    setError('');
+    try {
+      const [nextConfig, nextChecks, activeAlerts, acknowledgedAlerts] = await Promise.all([
+        api(`/monitoring/services/${serviceId}/config`, { token }),
+        api(`/monitoring/services/${serviceId}/checks`, { token }),
+        api(`/monitoring/services/${serviceId}/alerts?status=active`, { token }),
+        api(`/monitoring/services/${serviceId}/alerts?status=acknowledged`, { token }),
+      ]);
+      setConfig(nextConfig);
+      setChecks(nextChecks);
+      setAlerts([...activeAlerts, ...acknowledgedAlerts]);
+    } catch (requestError) {
+      setError(requestError.message);
+    } finally {
+      setLoading(false);
+    }
+  }, [serviceId, token]);
+  useEffect(() => { load(); }, [load]);
+
+  const updateThreshold = (metric, level, value) => {
+    setConfig((current) => ({
+      ...current,
+      thresholds: {
+        ...current.thresholds,
+        [metric]: { ...current.thresholds[metric], [level]: value === '' ? '' : Number(value) },
+      },
+    }));
+  };
+
+  async function saveConfig(nextEnabled = config.enabled) {
+    setSaving(true);
+    setError('');
+    setMessage('');
+    try {
+      const thresholds = Object.fromEntries(MONITORING_METRICS.map(({ key }) => [
+        key,
+        {
+          degraded: Number(config.thresholds[key].degraded),
+          down: Number(config.thresholds[key].down),
+        },
+      ]));
+      const updated = await api(`/monitoring/services/${serviceId}/config`, {
+        token,
+        method: 'PUT',
+        body: { enabled: nextEnabled, thresholds },
+      });
+      setConfig(updated);
+      setMessage(nextEnabled ? 'Monitoring configuration saved and enabled.' : 'Monitoring disabled.');
+      await Promise.all([load(), onRefresh()]);
+    } catch (requestError) {
+      setError(requestError.message);
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  async function acknowledge(alert) {
+    setAcknowledging(alert._id);
+    setError('');
+    setMessage('');
+    try {
+      await api(`/monitoring/alerts/${alert._id}/acknowledge`, { token, method: 'PATCH' });
+      setMessage('Alert acknowledged.');
+      await load();
+    } catch (requestError) {
+      setError(requestError.message);
+    } finally {
+      setAcknowledging('');
+    }
+  }
+
+  const latest = checks[0];
+  const activeAlerts = alerts.filter((alert) => ['active', 'acknowledged'].includes(alert.status));
+  const thresholdRows = config?.thresholds
+    ? MONITORING_METRICS.map((metric) => ({ ...metric, thresholds: config.thresholds[metric.key] }))
+    : [];
+
   return (
     <div className="page-stack">
-      <div className="page-intro-row"><div><span className="eyebrow">INSIGHTS</span><h2>Analytics</h2><p>Operational trends and reporting.</p></div></div>
-      <section className="panel analytics-placeholder">
-        <span className="placeholder-icon"><Icon name="chart" size={26} /></span>
-        <h3>Analytics are not available yet</h3>
-        <p>The current backend does not provide analytics endpoints. This section will be connected when real analytics data is available.</p>
-      </section>
+      <div className="page-intro-row monitoring-page-intro">
+        <div><span className="eyebrow">SIMULATED TELEMETRY</span><h2>Monitoring</h2><p>Metric samples and threshold alerts from the monitoring simulator.</p></div>
+        <div className="monitoring-toolbar">
+          <label className="activity-picker"><span>Service</span><select value={serviceId} onChange={(event) => setServiceId(event.target.value)} disabled={!services.length}>
+            {!services.length && <option value="">No active services</option>}
+            {services.map((service) => <option key={service._id} value={service._id}>{service.name}</option>)}
+          </select></label>
+          <button className="button button-secondary" onClick={load} disabled={loading || !serviceId}><Icon name="refresh" size={16} /> Refresh</button>
+        </div>
+      </div>
+      <div className="simulated-source-banner"><span className="simulated-tag">SIMULATED</span><span>These values are generated by CloudPulse and are not real cloud-provider telemetry.</span></div>
+      <ErrorBanner message={error} onRetry={load} />
+      {message && <p className="form-success" role="status">{message}</p>}
+      {!services.length && !loading
+        ? <EmptyState icon="server" title="No active services">Create an active service before monitoring it.</EmptyState>
+        : loading && !config
+          ? <LoadingState label="Loading monitoring data" />
+          : config && (
+            <>
+              {latest ? (
+                <section className="panel">
+                  <SectionHeading title="Latest simulated metrics" description={`Recorded ${formatDate(latest.timestamp)} · health ${HEALTH_LABELS[latest.healthResult] || latest.healthResult}`} />
+                  <div className="metric-grid monitoring-metric-grid">
+                    {MONITORING_METRICS.map((metric) => (
+                      <MetricCard key={metric.key} label={metric.label} value={metricDisplay(latest.metrics[metric.key], metric.unit)} note="Latest check" icon={metric.key.includes('database') ? 'server' : metric.key.includes('network') ? 'activity' : 'chart'} />
+                    ))}
+                  </div>
+                </section>
+              ) : <section className="panel"><EmptyState icon="activity" title="No monitoring checks yet">{config.enabled ? 'The next scheduler run will collect a simulated check.' : 'Enable monitoring to collect simulated checks.'}</EmptyState></section>}
+
+              {isAdmin && (
+                <section className="panel">
+                  <div className="section-heading monitoring-config-heading">
+                    <div><h2>Monitoring configuration</h2><p>{selectedService?.name || 'Selected service'} · only Administrators can update these settings.</p></div>
+                    <span className={`badge ${config.enabled ? 'status-resolved' : 'status-closed'}`}>{config.enabled ? 'Enabled' : 'Disabled'}</span>
+                  </div>
+                  <div className="monitoring-threshold-grid">
+                    {thresholdRows.map((row) => (
+                      <div className="threshold-row" key={row.key}>
+                        <strong>{row.label}</strong>
+                        <label className="field"><span>Degraded ({row.unit})</span><input type="number" min="0" step="any" value={row.thresholds.degraded} onChange={(event) => updateThreshold(row.key, 'degraded', event.target.value)} /></label>
+                        <label className="field"><span>Down ({row.unit})</span><input type="number" min="0" step="any" value={row.thresholds.down} onChange={(event) => updateThreshold(row.key, 'down', event.target.value)} /></label>
+                      </div>
+                    ))}
+                  </div>
+                  <div className="workflow-button-row monitoring-config-actions">
+                    <button className="button button-primary" disabled={saving} onClick={() => saveConfig(config.enabled)}>{saving ? 'Saving…' : 'Save thresholds'}</button>
+                    <button className={`button ${config.enabled ? 'button-danger' : 'button-secondary'}`} disabled={saving} onClick={() => saveConfig(!config.enabled)}>{config.enabled ? 'Disable monitoring' : 'Enable monitoring'}</button>
+                  </div>
+                  <p className="chart-footnote">Source: SIMULATED · threshold changes apply on the next evaluation. Manual health edits are blocked while monitoring is enabled.</p>
+                </section>
+              )}
+
+              <section className="panel">
+                <SectionHeading title="Active alerts" description={`${activeAlerts.length} active or acknowledged alert${activeAlerts.length === 1 ? '' : 's'} for this service.`} />
+                {loading ? <LoadingState label="Refreshing alerts" /> : activeAlerts.length ? (
+                  <div className="monitoring-alert-list">
+                    {activeAlerts.map((alert) => {
+                      const assignee = getAssigneeId(alert.incident?.assignedTo);
+                      const canAcknowledge = isAdmin || (user.role === 'engineer' && assignee === user.id);
+                      return <article className="monitoring-alert-row" key={alert._id}>
+                        <span className={`incident-severity-mark mark-${alert.severity}`} />
+                        <div className="monitoring-alert-main">
+                          <strong>{alert.metricName} · {metricDisplay(alert.observedValue, MONITORING_METRICS.find((item) => item.key === alert.metricName)?.unit || '')}</strong>
+                          <small><span className={`severity-label severity-${alert.severity}`}>{alert.severity}</span> · threshold {metricDisplay(alert.configuredThreshold, MONITORING_METRICS.find((item) => item.key === alert.metricName)?.unit || '')} · {formatDate(alert.createdAt)}</small>
+                          {alert.incident ? <button className="text-button" onClick={() => onSelectIncident(alert.incident._id)}>Incident: {alert.incident.title} · {STATUS_LABELS[alert.incident.status] || alert.incident.status}</button> : <small>No linked incident</small>}
+                        </div>
+                        <span className={`badge ${alert.status === 'acknowledged' ? 'status-investigating' : 'status-open'}`}>{alert.status}</span>
+                        {alert.status === 'active' && canAcknowledge && <button className="button button-secondary button-small" disabled={acknowledging === alert._id} onClick={() => acknowledge(alert)}>{acknowledging === alert._id ? 'Acknowledging…' : 'Acknowledge'}</button>}
+                      </article>;
+                    })}
+                  </div>
+                ) : <EmptyState icon="check" title="No active alerts">No unresolved simulated threshold breaches for this service.</EmptyState>}
+              </section>
+              {!isAdmin && <p className="chart-footnote">Monitoring configuration is read-only for your role. Engineers can acknowledge alerts linked to incidents assigned to them.</p>}
+            </>
+          )}
+    </div>
+  );
+}
+
+function MetricLineChart({ points }) {
+  const width = 720;
+  const height = 220;
+  const padding = 28;
+  const series = [
+    { key: 'cpuPercent', label: 'CPU %', color: '#4969e5' },
+    { key: 'memoryPercent', label: 'Memory %', color: '#35a77d' },
+    { key: 'latencyMs', label: 'Latency ms', color: '#d99a37' },
+  ];
+  const maxByKey = Object.fromEntries(series.map((item) => [
+    item.key,
+    Math.max(1, ...points.map((point) => Number(point[item.key]) || 0)),
+  ]));
+  const x = (index) => points.length < 2
+    ? width / 2
+    : padding + (index * (width - padding * 2)) / (points.length - 1);
+  const y = (value, key) => height - padding - ((Number(value) || 0) / maxByKey[key]) * (height - padding * 2);
+
+  return (
+    <div className="chart-wrap">
+      <div className="chart-legend">{series.map((item) => <span key={item.key}><i style={{ background: item.color }} />{item.label}</span>)}</div>
+      <svg className="analytics-chart" viewBox={`0 0 ${width} ${height}`} role="img" aria-label="Average CPU, memory, and latency per hour from recorded monitoring checks">
+        <line x1={padding} y1={height - padding} x2={width - padding} y2={height - padding} className="chart-axis" />
+        {series.map((item) => (
+          <polyline
+            key={item.key}
+            fill="none"
+            stroke={item.color}
+            strokeWidth="3"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+            points={points.map((point, index) => `${x(index)},${y(point[item.key], item.key)}`).join(' ')}
+          />
+        ))}
+        {points.map((point, index) => <circle key={`${point.timestamp}-${index}`} cx={x(index)} cy={y(point.cpuPercent, 'cpuPercent')} r="3" fill="#4969e5"><title>{formatDate(point.timestamp)} · CPU {Number(point.cpuPercent).toFixed(1)}%</title></circle>)}
+      </svg>
+      <div className="chart-footnote">Each series is normalized to its own observed maximum for trend comparison. No samples are generated for empty hours.</div>
+    </div>
+  );
+}
+
+function BreakdownChart({ title, rows, labelMap = {} }) {
+  const total = rows.reduce((sum, row) => sum + row.count, 0);
+  return (
+    <section className="panel">
+      <SectionHeading title={title} description={total ? `${total} records in this category` : 'No records available'} />
+      {rows.length ? <div className="breakdown-list">{rows.map((row) => {
+        const ratio = total ? (row.count / total) * 100 : 0;
+        const label = labelMap[row._id] || row._id;
+        return <div className="breakdown-row" key={row._id}>
+          <div className="breakdown-label"><span className="badge status-open">{label}</span><span>{row.count}</span></div>
+          <div className="bar-track"><span className="bar-fill bar-open" style={{ width: `${ratio}%` }} /></div>
+        </div>;
+      })}</div> : <EmptyState icon="chart" title="No data yet">Counts will appear when records exist.</EmptyState>}
+    </section>
+  );
+}
+
+function AnalyticsPage({ token }) {
+  const [data, setData] = useState(null);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState('');
+  const load = useCallback(async () => {
+    setLoading(true);
+    setError('');
+    try {
+      setData(await api('/analytics', { token }));
+    } catch (requestError) {
+      setError(requestError.message);
+    } finally {
+      setLoading(false);
+    }
+  }, [token]);
+  useEffect(() => { load(); }, [load]);
+
+  return (
+    <div className="page-stack">
+      <div className="page-intro-row"><div><span className="eyebrow">INSIGHTS</span><h2>Analytics</h2><p>Breakdowns from persisted incidents, services, alerts, and monitoring checks.</p></div><button className="button button-secondary" onClick={load} disabled={loading}><Icon name="refresh" size={16} /> Refresh</button></div>
+      <ErrorBanner message={error} onRetry={load} />
+      {loading ? <LoadingState label="Loading analytics" /> : data && (
+        <>
+          <section className="metric-grid analytics-summary-grid">
+            <MetricCard label="Incident records" value={data.incidents.byStatus.reduce((sum, row) => sum + row.count, 0)} note="All persisted incidents" icon="alert" tone="amber" />
+            <MetricCard label="Active alerts" value={data.alerts.byStatus.find((row) => row._id === 'active')?.count || 0} note="Unacknowledged monitoring alerts" icon="activity" tone="red" />
+            <MetricCard label="Acknowledged alerts" value={data.alerts.byStatus.find((row) => row._id === 'acknowledged')?.count || 0} note="Monitoring alerts" icon="check" tone="violet" />
+            <MetricCard label="Monitoring samples" value={data.monitoringTrend.reduce((sum, point) => sum + point.checks, 0)} note="Recorded during the last 24 hours" icon="chart" tone="blue" />
+          </section>
+          <div className="dashboard-grid dashboard-grid-bottom">
+            <BreakdownChart title="Incidents by status" rows={data.incidents.byStatus} labelMap={STATUS_LABELS} />
+            <BreakdownChart title="Incidents by severity" rows={data.incidents.bySeverity} />
+            <BreakdownChart title="Active service health" rows={data.services.byHealth} labelMap={HEALTH_LABELS} />
+            <BreakdownChart title="Alerts by status" rows={data.alerts.byStatus} />
+          </div>
+          <section className="panel">
+            <SectionHeading title="Monitoring trends · last 24 hours" description="Hourly averages from stored simulated monitoring checks." />
+            {data.monitoringTrend.length ? <MetricLineChart points={data.monitoringTrend} /> : <EmptyState icon="chart" title="No monitoring samples yet">Enable monitoring on a service to begin collecting simulated metrics.</EmptyState>}
+          </section>
+          <p className="chart-footnote">Generated {formatDate(data.generatedAt)} · monitoring telemetry is simulated.</p>
+        </>
+      )}
     </div>
   );
 }
@@ -1089,9 +1575,10 @@ function Workspace({ auth, onLogout }) {
               onSelectIncident={setSelectedIncident}
             />
           )}
-          {page === 'services' && <ServicesPage services={services} loading={serviceLoading} error={serviceError} onRetry={loadServices} />}
+          {page === 'services' && <ServicesPage services={services} loading={serviceLoading} error={serviceError} onRetry={loadServices} token={auth.token} user={auth.user} onRefresh={refresh} />}
+          {page === 'monitoring' && <MonitoringPage services={services} token={auth.token} user={auth.user} onSelectIncident={setSelectedIncident} onRefresh={refresh} />}
           {page === 'activity' && <ActivityPage incidents={incidents} token={auth.token} />}
-          {page === 'analytics' && <AnalyticsPage />}
+          {page === 'analytics' && <AnalyticsPage token={auth.token} />}
         </div>
         <footer className="app-footer"><span>CloudPulse Incident Management</span><span>Live data from your connected services</span></footer>
       </main>
@@ -1111,10 +1598,34 @@ function Workspace({ auth, onLogout }) {
 
 export default function App() {
   const [auth, setAuth] = useState(null);
+  const [authScreen, setAuthScreen] = useState('login');
+  const [registrationMessage, setRegistrationMessage] = useState('');
+  const [registeredEmail, setRegisteredEmail] = useState('');
   const handleLogin = (result) => {
     setAuth({ token: result.token, user: result.user });
   };
-  return auth
-    ? <Workspace auth={auth} onLogout={() => setAuth(null)} />
-    : <Login onLogin={handleLogin} />;
+  if (auth) return <Workspace auth={auth} onLogout={() => setAuth(null)} />;
+  if (authScreen === 'register') {
+    return (
+      <CreateAccount
+        onRegistered={(email) => {
+          setRegisteredEmail(email);
+          setRegistrationMessage('Your account is ready. Sign in to continue.');
+          setAuthScreen('login');
+        }}
+        onSignIn={() => setAuthScreen('login')}
+      />
+    );
+  }
+  return (
+    <Login
+      onLogin={handleLogin}
+      initialEmail={registeredEmail}
+      successMessage={registrationMessage}
+      onCreateAccount={() => {
+        setRegistrationMessage('');
+        setAuthScreen('register');
+      }}
+    />
+  );
 }

@@ -25,8 +25,11 @@ module.exports = async function authenticate(req, res, next) {
     if (!/^[a-f\d]{24}$/i.test(String(id))) {
       return failure(res, 401, 'Invalid or expired token');
     }
-    const user = await User.findById(id).select('role');
+    const user = await User.findById(id).select('role +isSystem');
     if (!user) {
+      return failure(res, 401, 'Invalid or expired token');
+    }
+    if (user.isSystem) {
       return failure(res, 401, 'Invalid or expired token');
     }
     if (!ROLES.includes(user.role)) {

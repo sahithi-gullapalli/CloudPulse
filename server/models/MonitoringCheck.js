@@ -78,6 +78,7 @@ const metricsSchema = new mongoose.Schema(
 const thresholdEvaluationSchema = new mongoose.Schema(
   {
     metricName: { type: String, required: true, enum: METRIC_NAMES },
+    level: { type: String, enum: ['degraded', 'down'] },
     observedValue: { type: Number, required: true, validate: metricValueValidator },
     threshold: { type: Number, required: true, validate: metricValueValidator },
     comparator: { type: String, required: true, enum: COMPARATORS },
@@ -98,6 +99,7 @@ const monitoringCheckSchema = new mongoose.Schema(
       immutable: true,
     },
     metrics: { type: metricsSchema, required: true },
+    configVersion: { type: Number, required: true, min: 1, default: 1 },
     healthResult: {
       type: String,
       required: true,

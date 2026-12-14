@@ -4,6 +4,18 @@ const express = require('express');
 const connectDB = require('./config/db');
 const errorHandler = require('./middleware/errorHandler');
 const { failure } = require('./utils/apiResponse');
+const { createMonitoringEngine } = require('./services/monitoringEngine');
+const { createMonitoringScheduler } = require('./services/monitoringScheduler');
+
+function monitoringInterval() {
+  const raw = process.env.MONITORING_INTERVAL_MS;
+  if (raw === undefined || raw.trim() === '') return 30000;
+  const value = Number(raw);
+  if (!Number.isInteger(value) || value < 1) {
+    throw new Error('MONITORING_INTERVAL_MS must be a positive integer');
+  }
+  return value;
+}
 
 const INSECURE_SECRETS = new Set([
   'change-me',
@@ -39,6 +51,8 @@ function createApp() {
   app.use('/api', require('./routes/apiRoutes'));
   app.use('/api/services', require('./routes/serviceRoutes'));
   app.use('/api/incidents', require('./routes/incidentRoutes'));
+  app.use('/api/monitoring', require('./routes/monitoringRoutes'));
+  app.use('/api/analytics', require('./routes/analyticsRoutes'));
   app.use((req, res) => failure(res, 404, 'Not found'));
   app.use(errorHandler);
   return app;
@@ -47,7 +61,12 @@ function createApp() {
 async function startServer(options = {}) {
   const app = options.app || createApp();
   const connect = options.connectDB || connectDB;
+  const intervalMs = monitoringInterval();
   const database = await connect();
+  const scheduler = options.monitoringScheduler || createMonitoringScheduler({
+    engine: createMonitoringEngine(),
+    intervalMs,
+  });
   const port = options.port === undefined
     ? Number.parseInt(process.env.PORT || '5000', 10)
     : options.port;
@@ -63,7 +82,47 @@ async function startServer(options = {}) {
       server.once('error', reject);
     });
   } catch (err) {
-    await database.close();
+    const cleanupErrors = [err];
+    try {
+      await scheduler.stop();
+    } catch (stopError) {
+      cleanupErrors.push(stopError);
+    }
+    try {
+      await database.close();
+    } catch (databaseError) {
+      cleanupErrors.push(databaseError);
+    }
+    if (cleanupErrors.length > 1) {
+      throw new AggregateError(cleanupErrors, 'Server startup and cleanup failed');
+    }
+    throw err;
+  }
+
+  try {
+    scheduler.start();
+  } catch (err) {
+    const cleanupErrors = [err];
+    try {
+      await scheduler.stop();
+    } catch (stopError) {
+      cleanupErrors.push(stopError);
+    }
+    try {
+      await new Promise((resolve, reject) => {
+        httpServer.close((closeError) => closeError ? reject(closeError) : resolve());
+      });
+    } catch (closeError) {
+      cleanupErrors.push(closeError);
+    }
+    try {
+      await database.close();
+    } catch (databaseError) {
+      cleanupErrors.push(databaseError);
+    }
+    if (cleanupErrors.length > 1) {
+      throw new AggregateError(cleanupErrors, 'Server startup and cleanup failed');
+    }
     throw err;
   }
 
@@ -89,6 +148,13 @@ async function startServer(options = {}) {
   const close = () => {
     if (!shutdownPromise) {
       shutdownPromise = (async () => {
+        let schedulerStopError;
+        try {
+          await scheduler.stop();
+        } catch (err) {
+          schedulerStopError = err;
+        }
+
         let httpCloseError;
         try {
           await new Promise((resolve, reject) => {
@@ -101,15 +167,22 @@ async function startServer(options = {}) {
         try {
           await database.close();
         } catch (databaseCloseError) {
-          if (httpCloseError) {
+          if (httpCloseError || schedulerStopError) {
             throw new AggregateError(
-              [httpCloseError, databaseCloseError],
-              'HTTP server and database shutdown failed'
+              [schedulerStopError, httpCloseError, databaseCloseError].filter(Boolean),
+              'Monitoring scheduler, HTTP server, and database shutdown failed'
             );
           }
           throw databaseCloseError;
         }
 
+        if (schedulerStopError && httpCloseError) {
+          throw new AggregateError(
+            [schedulerStopError, httpCloseError],
+            'Monitoring scheduler and HTTP server shutdown failed'
+          );
+        }
+        if (schedulerStopError) throw schedulerStopError;
         if (httpCloseError) throw httpCloseError;
       })().finally(removeSignalHandlers);
     }
@@ -122,7 +195,7 @@ async function startServer(options = {}) {
   const address = httpServer.address();
   const actualPort = address && typeof address === 'object' ? address.port : port;
   console.log(`API ready on http://localhost:${actualPort}`);
-  return { app, httpServer, database, close };
+  return { app, httpServer, database, scheduler, close };
 }
 
 if (require.main === module) {
@@ -132,4 +205,4 @@ if (require.main === module) {
   });
 }
 
-module.exports = { createApp, startServer };
+module.exports = { createApp, startServer, monitoringInterval };

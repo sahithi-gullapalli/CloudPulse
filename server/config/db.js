@@ -6,8 +6,12 @@ const Incident = require('../models/Incident');
 const Activity = require('../models/Activity');
 const MonitoringCheck = require('../models/MonitoringCheck');
 const Alert = require('../models/Alert');
+const MonitoringConfig = require('../models/MonitoringConfig');
+const MonitoringEpisode = require('../models/MonitoringEpisode');
+const crypto = require('crypto');
 
 const { ROLES } = User;
+const SYSTEM_ACTOR_EMAIL = User.SYSTEM_ACCOUNT_EMAIL;
 
 async function seed() {
   const demoAdmin = await User.findOne({ email: 'admin@cloudpulse.dev' });
@@ -151,7 +155,33 @@ async function migrateUserRoles() {
 }
 
 async function ensureMonitoringIndexes() {
-  await Promise.all([MonitoringCheck, Alert].map((model) => model.createIndexes()));
+  await Promise.all(
+    [MonitoringCheck, Alert, MonitoringConfig, MonitoringEpisode]
+      .map((model) => model.createIndexes())
+  );
+}
+
+async function ensureMonitoringActor() {
+  const existing = await User.findOne({ email: SYSTEM_ACTOR_EMAIL })
+    .select('+passwordHash +isSystem');
+  if (existing) {
+    if (!existing.isSystem || existing.role !== 'viewer' || existing.name !== 'CloudPulse Monitoring') {
+      existing.isSystem = true;
+      existing.role = 'viewer';
+      existing.name = 'CloudPulse Monitoring';
+      await existing.save();
+    }
+    return existing;
+  }
+
+  const passwordHash = await bcrypt.hash(crypto.randomBytes(32).toString('hex'), 10);
+  return User.create({
+    name: 'CloudPulse Monitoring',
+    email: SYSTEM_ACTOR_EMAIL,
+    passwordHash,
+    role: 'viewer',
+    isSystem: true,
+  });
 }
 
 async function validateTransactionSupport() {
@@ -226,12 +256,14 @@ async function connectDB() {
       serverSelectionTimeoutMS: 10000,
     });
     await Promise.all(
-      [User, Incident, Activity, MonitoringCheck, Alert].map((model) => model.init())
+      [User, Incident, Activity, MonitoringCheck, Alert, MonitoringConfig, MonitoringEpisode]
+        .map((model) => model.init())
     );
     await validateTransactionSupport();
     await migrateUserRoles();
     await migrateServices();
     await ensureMonitoringIndexes();
+    await ensureMonitoringActor();
     if (!production && (temporary || process.env.SEED_DEMO === 'true')) await seed();
   } catch (err) {
     try {
@@ -253,3 +285,4 @@ async function connectDB() {
 
 module.exports = connectDB;
 module.exports.getTemporaryReplSetOptions = getTemporaryReplSetOptions;
+module.exports.SYSTEM_ACTOR_EMAIL = SYSTEM_ACTOR_EMAIL;

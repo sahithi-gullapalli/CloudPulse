@@ -1,6 +1,7 @@
 const mongoose = require('mongoose');
 const Incident = require('./Incident');
 const MonitoringCheck = require('./MonitoringCheck');
+const MonitoringEpisode = require('./MonitoringEpisode');
 
 const SOURCES = MonitoringCheck.SOURCES;
 const STATUSES = ['active', 'acknowledged', 'resolved'];
@@ -36,6 +37,9 @@ const alertSchema = new mongoose.Schema(
     severity: { type: String, required: true, enum: Incident.SEVERITIES },
     status: { type: String, required: true, enum: STATUSES, default: 'active' },
     incident: { type: mongoose.Schema.Types.ObjectId, ref: 'Incident' },
+    episode: { type: mongoose.Schema.Types.ObjectId, ref: 'MonitoringEpisode' },
+    acknowledgedBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User' },
+    resolvedBy: { type: mongoose.Schema.Types.ObjectId, ref: 'User' },
     acknowledgedAt: {
       type: Date,
       required() {

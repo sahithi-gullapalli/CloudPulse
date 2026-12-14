@@ -257,6 +257,10 @@ test('server close waits for requests and shares cleanup across concurrent calls
   const runtime = await startServer({
     app,
     port: 0,
+    monitoringScheduler: {
+      start() {},
+      stop: async () => events.push('monitoring.stop'),
+    },
     connectDB: async () => ({
       close: async () => events.push('database.close'),
     }),
@@ -275,14 +279,18 @@ test('server close waits for requests and shares cleanup across concurrent calls
   process.emit('SIGINT');
   process.emit('SIGTERM');
   await new Promise((resolve) => setImmediate(resolve));
-  assert.deepEqual(events, []);
+  assert.deepEqual(events, ['monitoring.stop']);
 
   releaseRequest();
   const response = await request;
   assert.equal(response.status, 200);
   await Promise.all([firstClose, secondClose]);
 
-  assert.deepEqual(events, ['http.response-finished', 'database.close']);
+  assert.deepEqual(events, [
+    'monitoring.stop',
+    'http.response-finished',
+    'database.close',
+  ]);
 });
 
 test('database startup failure uses the same disconnect-then-replica-set cleanup', { timeout: 120000 }, async (t) => {

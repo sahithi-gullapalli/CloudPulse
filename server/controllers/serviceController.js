@@ -1,5 +1,6 @@
 const mongoose = require('mongoose');
 const Activity = require('../models/Activity');
+const MonitoringConfig = require('../models/MonitoringConfig');
 const Service = require('../models/Service');
 const { success, failure } = require('../utils/apiResponse');
 
@@ -88,6 +89,39 @@ async function updateService(req, res, next) {
           existing ? 409 : 404,
           existing ? 'Archived services cannot be updated' : 'Service not found'
         );
+      }
+
+      if (
+        Object.prototype.hasOwnProperty.call(req.body, 'healthStatus') &&
+        req.body.healthStatus !== service.healthStatus
+      ) {
+        const monitoring = await MonitoringConfig.findOne({
+          service: service._id,
+        }).session(session);
+        if (monitoring?.enabled) {
+          throw new ServiceActionError(
+            409,
+            'Disable monitoring before manually changing service health'
+          );
+        }
+        if (monitoring) {
+          const fenced = await MonitoringConfig.updateOne(
+            { _id: monitoring._id, enabled: false, version: monitoring.version },
+            { $inc: { version: 1 } },
+            { session }
+          );
+          if (fenced.matchedCount !== 1) {
+            throw new ServiceActionError(
+              409,
+              'Monitoring configuration changed; reload before changing service health'
+            );
+          }
+        } else {
+          await MonitoringConfig.create(
+            [{ service: service._id, enabled: false }],
+            { session }
+          );
+        }
       }
 
       Object.assign(service, req.body);

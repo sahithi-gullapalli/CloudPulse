@@ -5,6 +5,8 @@ const mongoose = require('mongoose');
 const connectDB = require('../config/db');
 const Alert = require('../models/Alert');
 const MonitoringCheck = require('../models/MonitoringCheck');
+const MonitoringConfig = require('../models/MonitoringConfig');
+const MonitoringEpisode = require('../models/MonitoringEpisode');
 const Service = require('../models/Service');
 
 const objectId = () => new mongoose.Types.ObjectId();
@@ -20,6 +22,7 @@ const validMetrics = {
 };
 const validEvaluation = {
   metricName: 'cpuPercent',
+  level: 'degraded',
   observedValue: 42.5,
   threshold: 80,
   comparator: 'gte',
@@ -71,6 +74,9 @@ test('MonitoringCheck validates required simulated metrics and evaluation snapsh
   await assertInvalidPath(validCheck({ healthResult: 'healthy' }), 'healthResult');
   await assertInvalidPath(validCheck({ timestamp: 'not-a-date' }), 'timestamp');
   await assertInvalidPath(validCheck({ thresholdEvaluations: [] }), 'thresholdEvaluations');
+  const legacyEvaluation = { ...validEvaluation };
+  delete legacyEvaluation.level;
+  await validCheck({ thresholdEvaluations: [legacyEvaluation] }).validate();
   await assertInvalidPath(
     validCheck({ thresholdEvaluations: [{ ...validEvaluation, comparator: 'equals' }] }),
     'thresholdEvaluations.0.comparator'
@@ -209,6 +215,64 @@ test('monitoring schemas declare service-time and unresolved alert uniqueness in
   assert.deepEqual(uniqueIndex[1].partialFilterExpression, {
     resolvedAt: null,
   });
+
+  assert.ok(MonitoringConfig.schema.indexes().some(
+    ([fields, options]) =>
+      fields.service === 1 &&
+      options.unique === true &&
+      options.name === 'monitoring_config_service_unique'
+  ));
+  assert.ok(MonitoringEpisode.schema.indexes().some(
+    ([fields, options]) =>
+      fields.service === 1 &&
+      options.unique === true &&
+      options.name === 'one_active_monitoring_episode_per_service' &&
+      options.partialFilterExpression.state === 'active'
+  ));
+});
+
+test('MonitoringConfig and MonitoringEpisode validate thresholds and recovery state', async () => {
+  const service = objectId();
+  const config = new MonitoringConfig({ service });
+  await config.validate();
+  assert.equal(config.enabled, false);
+  assert.equal(config.thresholds.cpuPercent.down, 90);
+
+  await assertInvalidPath(
+    new MonitoringConfig({
+      service,
+      thresholds: {
+        ...MonitoringConfig.DEFAULT_THRESHOLDS,
+        cpuPercent: { degraded: 95, down: 90 },
+      },
+    }),
+    'thresholds.cpuPercent.down'
+  );
+  await assertInvalidPath(
+    new MonitoringConfig({
+      service,
+      thresholds: {
+        ...MonitoringConfig.DEFAULT_THRESHOLDS,
+        databaseConnections: { degraded: 2.5, down: 10 },
+      },
+    }),
+    'thresholds.databaseConnections.degraded'
+  );
+
+  await new MonitoringEpisode({
+    service,
+    incident: objectId(),
+    lastCheckAt: new Date(),
+  }).validate();
+  await assertInvalidPath(
+    new MonitoringEpisode({
+      service,
+      incident: objectId(),
+      state: 'recovered',
+      lastCheckAt: new Date(),
+    }),
+    'recoveredAt'
+  );
 });
 
 test('database index prevents duplicate unresolved alerts and preserves original check reference', {
