@@ -262,11 +262,13 @@ Outcome: Received severity classifications, source file references, technical ex
 
 Testing evidence: The existing backend test suite passed 78 tests.
 
-Code changes: None. Read-only security review.
-**Activity 3: Backend Security Improvements and Automated Testing**
+**Code changes:** None. Read-only security review.
 
-- **Objective:** Address three security and reliability findings identified during the previous CodeZero review.
-- **Tool:** CodeZero VS Code Extension.
+### Activity 3: Backend Security Improvements and Automated Testing
+
+**Objective:** Address three security and reliability findings identified during the previous CodeZero review.
+
+**Tool:** CodeZero VS Code Extension.
 - **Changes implemented:**
   1. Added IP-based rate limiting to login (10 attempts per 15 minutes) and registration (10 attempts per hour).
   2. Added incident assignee role validation to prevent assigning incidents to Viewer accounts.
