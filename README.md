@@ -199,23 +199,23 @@ Add genuine screenshots from the running application in the placeholders below. 
 
 ### Dashboard
 
-> Screenshot placeholder — add a real Dashboard screenshot here.
+![CloudPulse Dashboard](docs/screenshots/02-dashboard.png)
 
 ### Incidents
 
-> Screenshot placeholder — add a real Incidents screenshot here.
+> ![CloudPulse Incidents](docs/screenshots/03-incidents.png)
 
 ### Monitoring
 
-> Screenshot placeholder — add a real Monitoring screenshot here.
+> ![CloudPulse Monitoring](docs/screenshots/05-monitoring.png)
 
 ### Analytics
 
-> Screenshot placeholder — add a real Analytics screenshot here.
+>![CloudPulse Analytics](docs/screenshots/06-analytics.png)
 
 ### Services
 
-> Screenshot placeholder — add a real Services screenshot here.
+> ![CloudPulse Services](docs/screenshots/04-services.png)
 
 ## Known limitations and future improvements
 
@@ -226,9 +226,15 @@ Add genuine screenshots from the running application in the placeholders below. 
 - Production frontend hosting and deployment configuration must be supplied separately.
 - Future work could add real telemetry integrations, distributed monitoring coordination, a global activity feed, pagination, and broader analytics/reporting.
 
-## AI-assisted development
+## Development Workflow
 
-GitHub Copilot was used as an AI coding assistant during project development to help inspect code, implement features, and prepare documentation. The repository's tests and build commands provide the verification evidence reported above. No CodeZero activities are claimed.
+CloudPulse was developed as a full-stack application using React, Node.js, Express, and MongoDB. The development process involved planning the application architecture, implementing backend APIs and frontend workflows, integrating the database, debugging issues, and validating functionality through automated tests.
+
+Development tools included Visual Studio Code, Git, GitHub, and GitHub Copilot for coding assistance and troubleshooting. Implementation decisions, code review, integration, and testing were carried out during the development process.
+
+### CodeZero Activities
+
+Document CodeZero extension activities here only after completing and verifying them. Include the actual task performed, the changes made, and the result.
 ## Application Screenshots
 
 ### Login
