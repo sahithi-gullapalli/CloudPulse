@@ -236,7 +236,7 @@ Development tools included Visual Studio Code, Git, GitHub, and GitHub Copilot f
 
 ### Activity 1: Repository Architecture Analysis
 
-**Objective:*** Understand the overall architecture and request flow of CloudPulse.
+**Objective:** Understand the overall architecture and request flow of CloudPulse.
 
 **Tool:** CodeZero VS Code Extension.
 
