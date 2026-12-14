@@ -234,7 +234,47 @@ Development tools included Visual Studio Code, Git, GitHub, and GitHub Copilot f
 
 ### CodeZero Activities
 
-Document CodeZero extension activities here only after completing and verifying them. Include the actual task performed, the changes made, and the result.
+Activity 1: Repository Architecture Analysis
+
+Objective: Understand the overall architecture and request flow of CloudPulse.
+
+Tool: CodeZero VS Code Extension.
+
+Task performed: Analyzed the React frontend, Express API routes, middleware, controllers, services, and MongoDB models.
+
+Areas examined: Authentication, role-based access control (RBAC), incident management, monitoring scheduler, and monitoring-to-incident integration.
+
+Outcome: Generated an architecture overview explaining the request flow, responsibilities of the main modules, and relationships between database models.
+
+Code changes: None. Read-only analysis.
+
+Activity 2: Backend Security and Reliability Review
+
+Objective: Identify security vulnerabilities, reliability risks, and potential improvements in the backend.
+
+Tool: CodeZero VS Code Extension.
+
+Task performed: Reviewed authentication, authorization, request validation, database transactions, monitoring lifecycle, concurrency handling, and error handling.
+
+Key findings: Identified 11 findings covering missing authentication rate limiting, incident assignment validation, alert acknowledgment race conditions, stale writes, monitoring configuration consistency, JWT revocation, request-size error handling, and security headers.
+
+Outcome: Received severity classifications, source file references, technical explanations, and recommended fixes.
+
+Testing evidence: The existing backend test suite passed 78 tests.
+
+Code changes: None. Read-only security review.
+**Activity 3: Backend Security Improvements and Automated Testing**
+
+- **Objective:** Address three security and reliability findings identified during the previous CodeZero review.
+- **Tool:** CodeZero VS Code Extension.
+- **Changes implemented:**
+  1. Added IP-based rate limiting to login (10 attempts per 15 minutes) and registration (10 attempts per hour).
+  2. Added incident assignee role validation to prevent assigning incidents to Viewer accounts.
+  3. Added explicit HTTP 413 handling for oversized JSON request bodies.
+- **Testing:** Added automated tests for authentication rate limiting and oversized request handling, and updated incident assignment tests.
+- **Outcome:** All 78 backend tests passed with zero failures.
+- **Files changed:** Authentication routes, rate-limiting middleware, incident controller, error handler, and relevant backend test files.
+- **Limitation:** Rate limiting is process-local and does not synchronize across multiple backend instances.
 ## Application Screenshots
 
 ### Login
