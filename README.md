@@ -234,33 +234,33 @@ Development tools included Visual Studio Code, Git, GitHub, and GitHub Copilot f
 
 ### CodeZero Activities
 
-Activity 1: Repository Architecture Analysis
+### Activity 1: Repository Architecture Analysis
 
-Objective: Understand the overall architecture and request flow of CloudPulse.
+**Objective:*** Understand the overall architecture and request flow of CloudPulse.
 
-Tool: CodeZero VS Code Extension.
+**Tool:** CodeZero VS Code Extension.
 
-Task performed: Analyzed the React frontend, Express API routes, middleware, controllers, services, and MongoDB models.
+**Task performed:** Analyzed the React frontend, Express API routes, middleware, controllers, services, and MongoDB models.
 
-Areas examined: Authentication, role-based access control (RBAC), incident management, monitoring scheduler, and monitoring-to-incident integration.
+**Areas examined:** Authentication, role-based access control (RBAC), incident management, monitoring scheduler, and monitoring-to-incident integration.
 
-Outcome: Generated an architecture overview explaining the request flow, responsibilities of the main modules, and relationships between database models.
+**Outcome:** Generated an architecture overview explaining the request flow, responsibilities of the main modules, and relationships between database models.
 
-Code changes: None. Read-only analysis.
+**Code changes:** None. Read-only analysis.
 
-Activity 2: Backend Security and Reliability Review
+### Activity 2: Backend Security and Reliability Review
 
-Objective: Identify security vulnerabilities, reliability risks, and potential improvements in the backend.
+**Objective:** Identify security vulnerabilities, reliability risks, and potential improvements in the backend.
 
-Tool: CodeZero VS Code Extension.
+**Tool:** CodeZero VS Code Extension.
 
-Task performed: Reviewed authentication, authorization, request validation, database transactions, monitoring lifecycle, concurrency handling, and error handling.
+**Task performed:** Reviewed authentication, authorization, request validation, database transactions, monitoring lifecycle, concurrency handling, and error handling.
 
-Key findings: Identified 11 findings covering missing authentication rate limiting, incident assignment validation, alert acknowledgment race conditions, stale writes, monitoring configuration consistency, JWT revocation, request-size error handling, and security headers.
+**Key findings:** Identified 11 findings covering missing authentication rate limiting, incident assignment validation, alert acknowledgment race conditions, stale writes, monitoring configuration consistency, JWT revocation, request-size error handling, and security headers.
 
-Outcome: Received severity classifications, source file references, technical explanations, and recommended fixes.
+**Outcome:** Received severity classifications, source file references, technical explanations, and recommended fixes.
 
-Testing evidence: The existing backend test suite passed 78 tests.
+**Testing evidence:** The existing backend test suite passed 78 tests.
 
 **Code changes:** None. Read-only security review.
 
